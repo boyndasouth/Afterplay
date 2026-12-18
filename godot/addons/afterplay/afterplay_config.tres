@@ -1,0 +1,17 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://addons/afterplay/afterplay_config.gd" id="1_config"]
+
+[resource]
+script = ExtResource("1_config")
+enabled = true
+endpoint = ""
+playtest_id = "pt_local"
+sample_hz = 2.0
+idle_seconds = 4.0
+idle_speed_threshold = 8.0
+flush_interval = 5.0
+flush_max_events = 50
+buffer_cap = 500
+print_to_console = true
+log_to_file = true
