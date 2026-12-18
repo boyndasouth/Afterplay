@@ -1,0 +1,294 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://demo/level_2.gd" id="1_level"]
+[ext_resource type="Script" path="res://demo/scripts/block.gd" id="2_block"]
+[ext_resource type="Script" path="res://demo/scripts/hazard.gd" id="3_hazard"]
+[ext_resource type="Script" path="res://demo/scripts/moving_platform.gd" id="4_platform"]
+[ext_resource type="Script" path="res://demo/scripts/checkpoint_flag.gd" id="5_checkpoint"]
+[ext_resource type="Script" path="res://demo/scripts/key_pickup.gd" id="6_key"]
+[ext_resource type="Script" path="res://demo/scripts/gate.gd" id="7_gate"]
+[ext_resource type="Script" path="res://demo/scripts/level_exit.gd" id="8_exit"]
+[ext_resource type="Script" path="res://demo/scripts/player.gd" id="9_player"]
+[ext_resource type="Script" path="res://demo/scripts/hud.gd" id="10_hud"]
+[ext_resource type="Script" path="res://addons/afterplay/afterplay_zone.gd" id="11_zone"]
+
+[sub_resource type="RectangleShape2D" id="Shape_StartArea"]
+size = Vector2(600, 600)
+
+[sub_resource type="RectangleShape2D" id="Shape_SpikeCorridor"]
+size = Vector2(900, 600)
+
+[sub_resource type="RectangleShape2D" id="Shape_Bridge"]
+size = Vector2(900, 600)
+
+[sub_resource type="RectangleShape2D" id="Shape_KeyRoom"]
+size = Vector2(560, 230)
+
+[sub_resource type="RectangleShape2D" id="Shape_FarLedge"]
+size = Vector2(560, 370)
+
+[sub_resource type="RectangleShape2D" id="Shape_LockedGate"]
+size = Vector2(180, 600)
+
+[sub_resource type="RectangleShape2D" id="Shape_ExitArea"]
+size = Vector2(560, 600)
+
+[sub_resource type="RectangleShape2D" id="Shape_SecretReveal"]
+size = Vector2(140, 100)
+
+[node name="Level2" type="Node2D"]
+script = ExtResource("1_level")
+
+[node name="Decor" type="Node2D" parent="."]
+
+[node name="PitGlow" type="ColorRect" parent="Decor"]
+offset_left = 1600.0
+offset_top = 700.0
+offset_right = 2400.0
+offset_bottom = 800.0
+mouse_filter = 2
+color = Color(0.55, 0.08, 0.12, 0.55)
+
+[node name="SecretCover" type="ColorRect" parent="Decor"]
+z_index = 1
+offset_left = 2400.0
+offset_top = 240.0
+offset_right = 2600.0
+offset_bottom = 430.0
+mouse_filter = 2
+color = Color(0.231, 0.259, 0.322, 1)
+
+[node name="Crack" type="ColorRect" parent="Decor/SecretCover"]
+offset_left = 176.0
+offset_top = 104.0
+offset_right = 178.0
+offset_bottom = 150.0
+mouse_filter = 2
+color = Color(0.153, 0.173, 0.216, 1)
+
+[node name="Crack2" type="ColorRect" parent="Decor/SecretCover"]
+offset_left = 178.0
+offset_top = 126.0
+offset_right = 186.0
+offset_bottom = 128.0
+mouse_filter = 2
+color = Color(0.153, 0.173, 0.216, 1)
+
+[node name="Geometry" type="Node2D" parent="."]
+
+[node name="WallLeft" type="StaticBody2D" parent="Geometry"]
+script = ExtResource("2_block")
+position = Vector2(-40, 0)
+size = Vector2(40, 800)
+
+[node name="GroundStart" type="StaticBody2D" parent="Geometry"]
+script = ExtResource("2_block")
+position = Vector2(0, 600)
+size = Vector2(1600, 200)
+
+[node name="CorridorCeiling" type="StaticBody2D" parent="Geometry"]
+script = ExtResource("2_block")
+position = Vector2(650, 300)
+size = Vector2(800, 170)
+
+[node name="GroundFar" type="StaticBody2D" parent="Geometry"]
+script = ExtResource("2_block")
+position = Vector2(2400, 570)
+size = Vector2(1340, 230)
+
+[node name="WallRight" type="StaticBody2D" parent="Geometry"]
+script = ExtResource("2_block")
+position = Vector2(3700, 0)
+size = Vector2(40, 570)
+
+[node name="KeyRoomRock" type="StaticBody2D" parent="Geometry"]
+script = ExtResource("2_block")
+position = Vector2(2400, 240)
+size = Vector2(200, 70)
+
+[node name="KeyRoomLeftWall" type="StaticBody2D" parent="Geometry"]
+script = ExtResource("2_block")
+position = Vector2(2400, 310)
+size = Vector2(20, 100)
+
+[node name="FakeWallTop" type="StaticBody2D" parent="Geometry"]
+script = ExtResource("2_block")
+position = Vector2(2560, 310)
+size = Vector2(40, 20)
+
+[node name="UpperLedge" type="StaticBody2D" parent="Geometry"]
+script = ExtResource("2_block")
+position = Vector2(2400, 410)
+size = Vector2(550, 20)
+
+[node name="StepUp" type="StaticBody2D" parent="Geometry"]
+script = ExtResource("2_block")
+position = Vector2(2980, 490)
+size = Vector2(80, 16)
+
+[node name="Gameplay" type="Node2D" parent="."]
+
+[node name="MovingPlatform" type="AnimatableBody2D" parent="Gameplay"]
+script = ExtResource("4_platform")
+position = Vector2(1640, 580)
+size = Vector2(96, 16)
+travel = Vector2(510, 0)
+period = 5.5
+
+[node name="Hazards" type="Node2D" parent="Gameplay"]
+
+[node name="Spikes1" type="Area2D" parent="Gameplay/Hazards"]
+script = ExtResource("3_hazard")
+position = Vector2(720, 584)
+size = Vector2(64, 16)
+
+[node name="Spikes2" type="Area2D" parent="Gameplay/Hazards"]
+script = ExtResource("3_hazard")
+position = Vector2(880, 584)
+size = Vector2(80, 16)
+
+[node name="Spikes3" type="Area2D" parent="Gameplay/Hazards"]
+script = ExtResource("3_hazard")
+position = Vector2(1060, 584)
+size = Vector2(100, 16)
+
+[node name="Spikes4" type="Area2D" parent="Gameplay/Hazards"]
+script = ExtResource("3_hazard")
+position = Vector2(1260, 584)
+size = Vector2(64, 16)
+
+[node name="KillPlane" type="Area2D" parent="Gameplay/Hazards"]
+script = ExtResource("3_hazard")
+position = Vector2(-100, 760)
+size = Vector2(3900, 200)
+cause = "fell"
+draw_spikes = false
+
+[node name="Checkpoints" type="Node2D" parent="Gameplay"]
+
+[node name="CorridorEnd" type="Area2D" parent="Gameplay/Checkpoints"]
+script = ExtResource("5_checkpoint")
+position = Vector2(1530, 600)
+checkpoint_id = "cp_corridor_end"
+
+[node name="FarLedge" type="Area2D" parent="Gameplay/Checkpoints"]
+script = ExtResource("5_checkpoint")
+position = Vector2(2440, 570)
+checkpoint_id = "cp_far_ledge"
+
+[node name="Key" type="Area2D" parent="Gameplay"]
+script = ExtResource("6_key")
+position = Vector2(2470, 388)
+
+[node name="Gate" type="StaticBody2D" parent="Gameplay"]
+script = ExtResource("7_gate")
+position = Vector2(3100, 240)
+size = Vector2(28, 330)
+
+[node name="Exit" type="Area2D" parent="Gameplay"]
+script = ExtResource("8_exit")
+position = Vector2(3500, 570)
+
+[node name="SecretReveal" type="Area2D" parent="Gameplay"]
+position = Vector2(2490, 360)
+collision_layer = 0
+collision_mask = 2
+
+[node name="Shape" type="CollisionShape2D" parent="Gameplay/SecretReveal"]
+shape = SubResource("Shape_SecretReveal")
+
+[node name="Zones" type="Node2D" parent="."]
+
+[node name="StartArea" type="Area2D" parent="Zones"]
+script = ExtResource("11_zone")
+position = Vector2(300, 500)
+collision_layer = 0
+collision_mask = 2
+zone_id = "start_area"
+display_name = "Start"
+
+[node name="Shape" type="CollisionShape2D" parent="Zones/StartArea"]
+shape = SubResource("Shape_StartArea")
+
+[node name="SpikeCorridor" type="Area2D" parent="Zones"]
+script = ExtResource("11_zone")
+position = Vector2(1050, 500)
+collision_layer = 0
+collision_mask = 2
+zone_id = "spike_corridor"
+display_name = "Spike corridor"
+
+[node name="Shape" type="CollisionShape2D" parent="Zones/SpikeCorridor"]
+shape = SubResource("Shape_SpikeCorridor")
+
+[node name="Bridge" type="Area2D" parent="Zones"]
+script = ExtResource("11_zone")
+position = Vector2(1950, 500)
+collision_layer = 0
+collision_mask = 2
+zone_id = "bridge"
+display_name = "Moving-platform bridge"
+
+[node name="Shape" type="CollisionShape2D" parent="Zones/Bridge"]
+shape = SubResource("Shape_Bridge")
+
+[node name="KeyRoom" type="Area2D" parent="Zones"]
+script = ExtResource("11_zone")
+position = Vector2(2680, 315)
+collision_layer = 0
+collision_mask = 2
+zone_id = "key_room"
+display_name = "Hidden key room"
+
+[node name="Shape" type="CollisionShape2D" parent="Zones/KeyRoom"]
+shape = SubResource("Shape_KeyRoom")
+
+[node name="FarLedge" type="Area2D" parent="Zones"]
+script = ExtResource("11_zone")
+position = Vector2(2680, 615)
+collision_layer = 0
+collision_mask = 2
+zone_id = "far_ledge"
+display_name = "Far ledge"
+
+[node name="Shape" type="CollisionShape2D" parent="Zones/FarLedge"]
+shape = SubResource("Shape_FarLedge")
+
+[node name="LockedGate" type="Area2D" parent="Zones"]
+script = ExtResource("11_zone")
+position = Vector2(3050, 500)
+collision_layer = 0
+collision_mask = 2
+zone_id = "locked_gate"
+display_name = "Locked gate"
+
+[node name="Shape" type="CollisionShape2D" parent="Zones/LockedGate"]
+shape = SubResource("Shape_LockedGate")
+
+[node name="ExitArea" type="Area2D" parent="Zones"]
+script = ExtResource("11_zone")
+position = Vector2(3420, 500)
+collision_layer = 0
+collision_mask = 2
+zone_id = "exit_area"
+display_name = "Exit"
+
+[node name="Shape" type="CollisionShape2D" parent="Zones/ExitArea"]
+shape = SubResource("Shape_ExitArea")
+
+[node name="Player" type="CharacterBody2D" parent="."]
+script = ExtResource("9_player")
+position = Vector2(60, 580)
+collision_layer = 2
+collision_mask = 1
+
+[node name="Camera2D" type="Camera2D" parent="Player"]
+limit_left = 0
+limit_top = 100
+limit_right = 3700
+limit_bottom = 820
+position_smoothing_enabled = true
+position_smoothing_speed = 6.0
+
+[node name="HUD" type="CanvasLayer" parent="."]
+script = ExtResource("10_hud")
