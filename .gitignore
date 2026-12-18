@@ -1,0 +1,18 @@
+# Node / pnpm
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Cloudflare / secrets (never commit)
+.wrangler/
+.dev.vars
+.env
+.env.*
+
+# Godot
+godot/.godot/
+godot/export/
+
+# OS / editors
+.DS_Store
+Thumbs.db

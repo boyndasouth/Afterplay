@@ -1,0 +1,13 @@
+{
+  "name": "afterplay",
+  "private": true,
+  "description": "AI playtest analyst for indie game developers. Analyzes playtests; never creates game content.",
+  "packageManager": "pnpm@12.5.1",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "typecheck": "pnpm -r --if-present typecheck",
+    "lint": "pnpm -r --if-present lint"
+  }
+}

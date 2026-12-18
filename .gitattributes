@@ -1,0 +1,5 @@
+# Normalize line endings; Godot and the TS toolchain both expect LF.
+* text=auto eol=lf
+*.png binary
+*.wasm binary
+*.pck binary
