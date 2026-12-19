@@ -112,7 +112,7 @@ This positioning answers the industry's AI skepticism directly, and it's the sto
 | Database | **Cloudflare D1** (SQLite at the edge) | New (SQLite is familiar) |
 | Blob storage | **Cloudflare R2** | New |
 | Async jobs | **Cloudflare Queues** (on the Free plan: 10,000 ops/day, 24h retention) + a cron Worker that re-enqueues pending jobs | New |
-| Speech-to-text | **Workers AI** `@cf/openai/whisper` (41.14 neurons/audio min) | New |
+| Speech-to-text | **Workers AI** `@cf/openai/whisper-large-v3-turbo` with VAD (46.63 neurons/audio min) | New |
 | LLM | Workers AI `@cf/meta/llama-3.3-70b-instruct-fp8-fast`; budget fallback `@cf/meta/llama-3.1-8b-instruct-fp8-fast` (last resort: Gemini API free tier) | New provider |
 | Frontend | **SvelteKit 3** on Cloudflare Workers (`@sveltejs/adapter-cloudflare`, Workers Static Assets; Pages is no longer the adapter's target) | New (replaces React/Next) |
 | Analytics in browser | **DuckDB-WASM** + Parquet export | New |
@@ -227,6 +227,7 @@ Rate limits: ≤ 1 events POST/sec/session, ≤ 120 audio chunks/session.
 ### Stage 1: Transcribe (per session)
 - Each audio chunk → Whisper → segments with offsets.
 - `utterance.t_start = chunk_start_t + segment.start`, where `chunk_start_t` is the session clock when MediaRecorder started that chunk.
+- Cleanup before storing (`pipeline/cleanup.ts`, tested on real Whisper output): drop segments with high `no_speech_prob` or compression ratio, mostly zero-length words, phrase loops, or stock phrases ("see you in the next video").
 
 ### Stage 2: Align
 - Attach each utterance to the nearest friction event within ±6s, and to the zone the player was in at `t_start`.
@@ -294,8 +295,8 @@ Based on the Fieldnotes demo:
 ### Neuron costs (from the pricing page)
 | Model | Cost | Afterplay use |
 |---|---|---|
-| `@cf/openai/whisper` | 41.14 neurons / audio min | Default transcription |
-| `@cf/openai/whisper-large-v3-turbo` | 46.63 neurons / audio min | Only if accuracy is poor |
+| `@cf/openai/whisper` | 41.14 neurons / audio min | Fallback (word timestamps only; cleanup rules handle its invented text) |
+| `@cf/openai/whisper-large-v3-turbo` | 46.63 neurons / audio min | Default transcription (Day 4 side-by-side: real segment times, nothing invented on silence) |
 | `@cf/meta/llama-3.3-70b-instruct-fp8-fast` | 26,668 in / 204,805 out per M tokens | Finding write-ups |
 | `@cf/meta/llama-3.1-8b-instruct-fp8-fast` | 4,119 in / 34,868 out per M tokens | Fallback when the budget is low |
 

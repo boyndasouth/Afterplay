@@ -93,7 +93,7 @@ Godot: open `godot/` in Godot 4.8 (the project file is saved in 4.8 format). Exp
 ## Free-tier budget rules (see SPEC.md §13)
 
 - Workers AI free allowance: **10,000 neurons/day, resets 00:00 UTC**. Over the limit, calls throw. They are not queued.
-- Models: `@cf/openai/whisper` (transcription), `@cf/meta/llama-3.3-70b-instruct-fp8-fast` (write-ups), `@cf/meta/llama-3.1-8b-instruct-fp8-fast` (low-budget fallback). Neuron costs per model are constants in `api/src/config.ts`.
+- Models: `@cf/openai/whisper-large-v3-turbo` with `vad_filter` (transcription; picked over `@cf/openai/whisper` on Day 4 because v1 has no segments, mis-times the first word and invents text on silence; switch back with `TRANSCRIBE_MODEL` in config.ts), `@cf/meta/llama-3.3-70b-instruct-fp8-fast` (write-ups), `@cf/meta/llama-3.1-8b-instruct-fp8-fast` (low-budget fallback). Neuron costs per model are constants in `api/src/config.ts`.
 - `ai.ts` must check `ai_usage` before every call and record spend after it. Thresholds: Whisper stops at 7,000/day; switch to 8B at 8,500; above 9,500, set the job to `waiting_budget` until the next UTC midnight.
 - Queues free plan: **10,000 ops/day, 24h message retention**. Queue messages carry only a job id (<1 KB). Durable state is in the D1 `jobs` table, and a cron trigger re-enqueues due jobs. Never enqueue per event or per audio chunk.
 - Tests must cover: the budget guard switching models, `waiting_budget` scheduling, and a job surviving a dropped or expired queue message.
