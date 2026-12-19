@@ -1,6 +1,6 @@
 /**
  * Afterplay ingest Worker (SPEC §9): playtests, sessions, events, audio chunks, end (-> queue),
- * the web build from R2, and the per-session queue consumer.
+ * synthesis, the web build from R2, the job queue consumer (pipeline stages 1-3) and the cron.
  * Never logs tokens, IP addresses or user agents.
  */
 import { Hono } from 'hono';
@@ -11,6 +11,7 @@ import { playtests } from './ingest/playtests';
 import { sessions } from './ingest/sessions';
 import { play } from './play/serve';
 import { handleQueue } from './queue/consumer';
+import { handleScheduled } from './queue/cron';
 import { webOrigins } from './origins';
 import type { AppBindings, AppEnv } from './types';
 
@@ -47,4 +48,5 @@ export { app };
 export default {
   fetch: app.fetch,
   queue: handleQueue,
+  scheduled: handleScheduled,
 } satisfies ExportedHandler<AppEnv>;

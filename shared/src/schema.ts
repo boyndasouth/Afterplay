@@ -188,6 +188,24 @@ export const AudioChunkResponse = z.object({
 });
 export type AudioChunkResponse = z.infer<typeof AudioChunkResponse>;
 
+// --- Synthesis (SPEC §9, §10 stage 3) -------------------------------------------
+
+/** POST /v1/playtests/:id/synthesize (owner token, empty body) */
+export const SynthesizeResponse = z.object({
+  playtestId: PlaytestId,
+  /** The unfinished synthesis job for this playtest; the same id until it finishes. */
+  jobId: JobId,
+  /** true only on the call that created the job and sent its queue message. */
+  enqueued: z.boolean(),
+  sessions: z.object({
+    /** Sessions whose transcripts and alignment are done; synthesis clusters these. */
+    processed: z.number().int().nonnegative(),
+    /** Sessions still live, ended but not processed yet, or failed: left out of this run. */
+    other: z.number().int().nonnegative(),
+  }),
+});
+export type SynthesizeResponse = z.infer<typeof SynthesizeResponse>;
+
 // --- Queue (SPEC §13 rule 4) ---------------------------------------------------
 
 /** The only thing a queue message carries: a pointer to the durable row in `jobs`. */

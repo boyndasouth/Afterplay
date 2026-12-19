@@ -75,7 +75,7 @@ describe('POST /v1/sessions/:id/end -> queue', () => {
 });
 
 describe('queue consumer', () => {
-  it("marks the job 'running' and acks the message", async () => {
+  it('runs the job to done and acks the message (no audio consent: nothing to transcribe)', async () => {
     vi.spyOn(env.QUEUE, 'send').mockResolvedValue(SENT);
     const log = vi.spyOn(console, 'info').mockImplementation(() => {});
     const { playtestId } = await createPlaytest();
@@ -85,8 +85,10 @@ describe('queue consumer', () => {
     const result = await deliver([{ id: 'm1', body: { jobId } }]);
     expect(result.explicitAcks).toEqual(['m1']);
     expect(result.retryMessages).toEqual([]);
-    expect(await jobRow(jobId)).toMatchObject({ status: 'running', attempts: 1 });
+    expect(await jobRow(jobId)).toMatchObject({ status: 'done', stage: 'done', attempts: 0, error: null });
     expect(log.mock.calls.flat().join('\n')).toContain(`job ${jobId}`);
+    const session = await env.DB.prepare('SELECT status FROM sessions WHERE id = ?1').bind(s.sessionId).first();
+    expect(session?.['status']).toBe('processed');
   });
 
   it('acks a duplicate delivery without claiming the job again', async () => {
@@ -97,9 +99,10 @@ describe('queue consumer', () => {
     const { jobId } = await endSession(s.sessionId, s.uploadToken);
 
     await deliver([{ id: 'm1', body: { jobId } }]);
+    const before = await jobRow(jobId);
     const again = await deliver([{ id: 'm2', body: { jobId }, attempts: 2 }]);
     expect(again.explicitAcks).toEqual(['m2']);
-    expect(await jobRow(jobId)).toMatchObject({ status: 'running', attempts: 1 });
+    expect(await jobRow(jobId)).toEqual(before);
   });
 
   it('acks malformed messages instead of retrying them forever', async () => {

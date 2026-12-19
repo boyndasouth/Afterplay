@@ -1,5 +1,5 @@
 import { createMiddleware } from 'hono/factory';
-import { SessionId } from '@afterplay/shared';
+import { PlaytestId, SessionId } from '@afterplay/shared';
 import { sha256Hex, timingSafeEqual } from './ids';
 import type { AppBindings, SessionStatus } from './types';
 
@@ -28,6 +28,23 @@ export const sessionAuth = createMiddleware<AppBindings>(async (c, next) => {
     return c.json({ error: 'unauthorized' }, 401);
   }
   c.set('session', { id: row.id, status: row.status });
+  await next();
+});
+
+/**
+ * Owner-token auth for /v1/playtests/:id/*. The token is compared by SHA-256 hash; unknown
+ * playtest, missing token and wrong token all get the same 401.
+ */
+export const ownerAuth = createMiddleware<AppBindings>(async (c, next) => {
+  const id = c.req.param('id');
+  const token = bearerToken(c.req.header('Authorization'));
+  if (!token || !PlaytestId.safeParse(id).success) return c.json({ error: 'unauthorized' }, 401);
+  const row = await c.env.DB.prepare('SELECT owner_token_hash FROM playtests WHERE id = ?1')
+    .bind(id)
+    .first<{ owner_token_hash: string | null }>();
+  if (!row?.owner_token_hash || !timingSafeEqual(await sha256Hex(token), row.owner_token_hash)) {
+    return c.json({ error: 'unauthorized' }, 401);
+  }
   await next();
 });
 
