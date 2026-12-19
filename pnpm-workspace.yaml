@@ -2,3 +2,9 @@ packages:
   - shared
   - api
   - web
+
+# pnpm 12 blocks install scripts by default. These two only verify/link their prebuilt
+# platform binaries (no native compilation).
+allowBuilds:
+  esbuild: true
+  workerd: true

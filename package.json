@@ -8,6 +8,10 @@
   },
   "scripts": {
     "typecheck": "pnpm -r --if-present typecheck",
-    "lint": "pnpm -r --if-present lint"
+    "lint": "oxlint --deny-warnings",
+    "upload-build": "node scripts/upload-build.ts"
+  },
+  "devDependencies": {
+    "oxlint": "^1.98.0"
   }
 }
