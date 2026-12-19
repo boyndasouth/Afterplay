@@ -11,6 +11,8 @@ import { newId, newToken, sha256Hex } from '../ids';
 import { invalidBody } from '../validation';
 import { EVENTS_RATE_CAPACITY } from '../config';
 import { events } from './events';
+import { audio } from './audio';
+import { enqueueJob } from '../queue/jobs';
 import type { AppBindings } from '../types';
 
 export const sessions = new Hono<AppBindings>();
@@ -39,16 +41,19 @@ sessions.post('/', zValidator('json', CreateSessionRequest, invalidBody), async 
 });
 
 sessions.route('/', events);
+sessions.route('/', audio);
 
 /**
- * POST /v1/sessions/:id/end: marks the session ended and records one durable 'pending'
- * job for per-session processing. Repeated calls are no-ops that return the same job.
- * Nothing is enqueued yet: Queues + the cron re-enqueuer arrive on Day 3.
+ * POST /v1/sessions/:id/end: marks the session ended, records one durable 'pending' job for
+ * per-session processing, and sends one queue message carrying only its id (SPEC §13 rule 4).
+ * Safe to call any number of times: only the call whose INSERT created the job sends the
+ * message, so a retried /end (beacon + game, two tabs, a retry) never enqueues twice. If that
+ * send fails the job is still 'pending' in D1 and the cron re-enqueuer picks it up.
  */
 sessions.post('/:id/end', sessionAuth, zValidator('json', EndSessionRequest, invalidBody), async (c) => {
   const session = c.get('session');
   const now = Date.now();
-  await c.env.DB.batch([
+  const [, inserted] = await c.env.DB.batch([
     c.env.DB.prepare(`UPDATE sessions SET status = 'ended', ended_at = ?1 WHERE id = ?2 AND status = 'live'`).bind(
       now,
       session.id,
@@ -62,6 +67,8 @@ sessions.post('/:id/end', sessionAuth, zValidator('json', EndSessionRequest, inv
     .bind(session.id)
     .first<{ id: string }>();
   if (!job) throw new Error('session job missing after insert');
-  const res: EndSessionResponse = { sessionId: session.id, status: 'ended', jobId: job.id };
+  const created = (inserted?.meta.changes ?? 0) > 0;
+  const enqueued = created ? await enqueueJob(c.env, job.id) : false;
+  const res: EndSessionResponse = { sessionId: session.id, status: 'ended', jobId: job.id, enqueued };
   return c.json(res, 200);
 });

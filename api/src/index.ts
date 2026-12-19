@@ -1,17 +1,32 @@
 /**
- * Afterplay ingest Worker (SPEC §9). Day 2 scope: playtests, sessions, events, end, and the
- * web build from R2. Never logs tokens, IP addresses or user agents.
+ * Afterplay ingest Worker (SPEC §9): playtests, sessions, events, audio chunks, end (-> queue),
+ * the web build from R2, and the per-session queue consumer.
+ * Never logs tokens, IP addresses or user agents.
  */
 import { Hono } from 'hono';
+import { cors } from 'hono/cors';
+import { AUDIO_CHUNK_DURATION_HEADER, AUDIO_CHUNK_START_HEADER } from '@afterplay/shared';
 import { HTTPException } from 'hono/http-exception';
 import { playtests } from './ingest/playtests';
 import { sessions } from './ingest/sessions';
 import { play } from './play/serve';
-import type { AppBindings } from './types';
+import { handleQueue } from './queue/consumer';
+import { webOrigins } from './origins';
+import type { AppBindings, AppEnv } from './types';
 
 const app = new Hono<AppBindings>();
 
 app.get('/', (c) => c.json({ name: 'afterplay-api', ok: true }));
+// The player page (another origin) calls /v1 with a Bearer token; no cookies are involved.
+app.use(
+  '/v1/*',
+  cors({
+    origin: (origin, c) => (webOrigins(c.env.WEB_ORIGINS).includes(origin) ? origin : null),
+    allowMethods: ['GET', 'POST', 'PUT', 'OPTIONS'],
+    allowHeaders: ['Authorization', 'Content-Type', AUDIO_CHUNK_START_HEADER, AUDIO_CHUNK_DURATION_HEADER],
+    maxAge: 7200,
+  }),
+);
 app.route('/v1/playtests', playtests);
 app.route('/v1/sessions', sessions);
 app.route('/play', play);
@@ -27,4 +42,9 @@ app.onError((err, c) => {
   return c.json({ error: 'internal_error' }, 500);
 });
 
-export default app;
+export { app };
+
+export default {
+  fetch: app.fetch,
+  queue: handleQueue,
+} satisfies ExportedHandler<AppEnv>;

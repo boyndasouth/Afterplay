@@ -20,8 +20,8 @@ export async function createPlaytest(): Promise<CreatePlaytestResponse> {
   return res.json<CreatePlaytestResponse>();
 }
 
-export async function createSession(playtestId: string): Promise<CreateSessionResponse> {
-  const res = await postJson('/v1/sessions', { playtestId, consentAudio: false });
+export async function createSession(playtestId: string, consentAudio = false): Promise<CreateSessionResponse> {
+  const res = await postJson('/v1/sessions', { playtestId, consentAudio });
   if (res.status !== 201) throw new Error(`createSession: ${res.status}`);
   return res.json<CreateSessionResponse>();
 }
@@ -47,4 +47,27 @@ export function makeEvent(sessionId: string, type: Event['type'], extra: Partial
 
 export function postEvents(sessionId: string, token: string | undefined, events: Event[]): Promise<Response> {
   return postJson(`/v1/sessions/${sessionId}/events`, { batch: 1, events }, token);
+}
+
+/** A tiny stand-in for a WebM chunk: the EBML magic plus filler. The API stores bytes as-is. */
+export function fakeWebm(bytes = 2048, fill = 1): Uint8Array {
+  const out = new Uint8Array(bytes).fill(fill);
+  out.set([0x1a, 0x45, 0xdf, 0xa3]);
+  return out;
+}
+
+export function putAudio(
+  sessionId: string,
+  chunk: number | string,
+  token: string | undefined,
+  body: Uint8Array = fakeWebm(),
+  headers: Record<string, string> = {},
+): Promise<Response> {
+  const h: Record<string, string> = {
+    'Content-Type': 'audio/webm;codecs=opus',
+    'X-Afterplay-Chunk-Start': '12.5',
+    ...headers,
+  };
+  if (token) h['Authorization'] = `Bearer ${token}`;
+  return api(`/v1/sessions/${sessionId}/audio/${chunk}`, { method: 'PUT', headers: h, body });
 }
