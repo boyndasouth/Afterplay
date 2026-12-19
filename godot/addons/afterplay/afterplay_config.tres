@@ -7,6 +7,7 @@ script = ExtResource("1_config")
 enabled = true
 endpoint = ""
 playtest_id = "pt_local"
+send_from_editor = false
 sample_hz = 2.0
 idle_seconds = 4.0
 idle_speed_threshold = 8.0

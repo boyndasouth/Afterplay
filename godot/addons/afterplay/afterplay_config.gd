@@ -3,10 +3,13 @@ extends Resource
 
 ## Master switch. When off, the addon records nothing.
 @export var enabled: bool = true
-## Ingest API base URL (used from Day 2; v0 only logs locally).
+## Ingest API base URL for NATIVE builds, e.g. http://127.0.0.1:8787 or https://afterplay-api.<you>.workers.dev.
+## Web exports ignore it: the page that hosts the game (served by the Worker) talks to the API.
 @export var endpoint: String = ""
-## Playtest this build belongs to (pt_...). Placeholder until the API exists.
+## Playtest for native builds (pt_<ULID> from POST /v1/playtests). Web exports take it from the URL.
 @export var playtest_id: String = "pt_local"
+## Also upload when running from the editor (needs endpoint + playtest_id). Off: the editor logs locally.
+@export var send_from_editor: bool = false
 
 @export_group("Sampling")
 ## Position samples per second.
@@ -24,7 +27,7 @@ extends Resource
 ## Hard cap on buffered events; the oldest are dropped past this.
 @export_range(50, 5000, 10) var buffer_cap: int = 500
 
-@export_group("Local output (v0)")
+@export_group("Local output (editor / offline fallback)")
 ## Print one JSON line per batch to the Output panel.
 @export var print_to_console: bool = true
 ## Also append each batch line to user://afterplay_log.jsonl.

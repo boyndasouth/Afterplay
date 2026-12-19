@@ -3,7 +3,10 @@ extends Node
 ##
 ## It only OBSERVES the host game: it reads the tracked node's position, listens to input
 ## without consuming it, and hears from AfterplayZones. It never changes the game's nodes,
-## scenes or files. Its only write is its own log in user://.
+## scenes or files. Its only write is its own log in user:// (console transport).
+##
+## Batches leave through one transport (afterplay_transport*.gd): the host page's
+## JavaScriptBridge on web, HTTPRequest on native builds, the console in the editor.
 ##
 ## Public API:
 ##   Afterplay.track_player(node)              position source, required
@@ -15,13 +18,15 @@ extends Node
 
 ## Fired for every recorded event (read-only; handy for debug HUDs).
 signal event_recorded(event: Dictionary)
-## Fired after a batch has been handed to the transport successfully.
+## Fired after the transport confirmed a batch.
 signal batch_flushed(batch_number: int, size: int)
+## Fired when the API session exists (web/native); session_id now holds the server's id.
+signal session_started(session_id: String)
 
-const VERSION: String = "0.1.0"
+const VERSION: String = "0.2.0"
 const CONFIG_PATH: String = "res://addons/afterplay/afterplay_config.tres"
-const LOG_PATH: String = "user://afterplay_log.jsonl"
 const MAX_FLUSH_LOOPS: int = 20
+const PLAYTEST_ID_PATTERN: String = "^pt_[0-9A-HJKMNP-TV-Z]{26}$"
 
 const AfterplayConfig = preload("res://addons/afterplay/afterplay_config.gd")
 const Ulid = preload("res://addons/afterplay/afterplay_ulid.gd")
@@ -29,13 +34,19 @@ const IdleDetector = preload("res://addons/afterplay/afterplay_idle_detector.gd"
 const Batcher = preload("res://addons/afterplay/afterplay_batcher.gd")
 const Events = preload("res://addons/afterplay/afterplay_event.gd")
 const AfterplayZone = preload("res://addons/afterplay/afterplay_zone.gd")
+const Transport = preload("res://addons/afterplay/afterplay_transport.gd")
+const ConsoleTransport = preload("res://addons/afterplay/afterplay_transport_console.gd")
+const WebTransport = preload("res://addons/afterplay/afterplay_transport_web.gd")
+const HttpTransport = preload("res://addons/afterplay/afterplay_transport_http.gd")
 
 var config: AfterplayConfig
+## Provisional local id until the transport reports the API session (then the server's ses_ id).
 var session_id: String = ""
 
 var _ulid: Ulid
 var _idle: IdleDetector
 var _batcher: Batcher
+var _transport: Transport = null
 var _start_usec: int = 0
 
 var _player: Node2D = null
@@ -54,10 +65,12 @@ var _between_levels: bool = false  # true after level_end until the next level_s
 
 var _batch_number: int = 0
 var _in_flight: bool = false
+var _in_flight_number: int = 0
+var _in_flight_batch: Array[Dictionary] = []
 var _last_send_ok: bool = true
+var _drop_warned: bool = false
 var _quit_recorded: bool = false
 var _session_ended: bool = false
-var _log_warned: bool = false
 
 
 func _ready() -> void:
@@ -74,9 +87,22 @@ func _ready() -> void:
 	session_id = _ulid.next_id("ses_")
 	if not config.enabled:
 		return
-	print("[afterplay] v%s session %s (log: %s)" % [VERSION, session_id, ProjectSettings.globalize_path(LOG_PATH)])
+	_transport = _make_transport()
+	add_child(_transport)
+	_transport.session_ready.connect(_on_session_ready)
+	_transport.batch_done.connect(_on_batch_done)
+	_transport.page_hidden.connect(_on_page_hidden)
+	_transport.start()
+	# Share the host page's session clock so audio (Day 3) and events line up.
+	var host_t: float = _transport.host_clock()
+	if host_t >= 0.0:
+		_start_usec = Time.get_ticks_usec() - int(host_t * 1000000.0)
+	var playtest_id: String = _transport.host_playtest_id()
+	if playtest_id.is_empty():
+		playtest_id = config.playtest_id
+	print("[afterplay] v%s transport=%s local session %s" % [VERSION, _transport.transport_name(), session_id])
 	_record("session_start", {
-		"playtest_id": config.playtest_id,
+		"playtest_id": playtest_id,
 		"addon_version": VERSION,
 		"engine": Engine.get_version_info().get("string", ""),
 		"platform": OS.get_name(),
@@ -159,6 +185,8 @@ func get_stats() -> Dictionary:
 		"dropped": _batcher.dropped_count,
 		"buffered": _batcher.size(),
 		"batches": _batch_number,
+		"transport": _transport.transport_name() if _transport != null else "none",
+		"connected": _transport != null and _transport.is_ready(),
 		"zone_id": zone.zone_id if zone != null else "",
 		"zone_name": zone.display_name if zone != null else "",
 		"idle": _idle.is_idle,
@@ -295,58 +323,97 @@ func _on_flush_requested(_reason: String) -> void:
 	_flush_once()
 
 
+## Sends the next batch if the transport is ready and nothing is in flight.
+## Returns true if the loop in flush() may continue straight away.
 func _flush_once() -> bool:
 	if _in_flight or _batcher.size() == 0:
 		return true
+	if _transport == null or not _transport.is_ready():
+		return false  # keep buffering (capped at buffer_cap) until the API session exists
 	var batch: Array[Dictionary] = _batcher.take_batch(now())
 	_batch_number += 1
 	_in_flight = true
-	_send_batch(batch, _batch_number)
-	# A synchronous transport has already reported back; an async one (Day 2) reports later.
+	_in_flight_number = _batch_number
+	_in_flight_batch = batch
+	_send_batch(batch, _batch_number, false)
+	# A synchronous transport (console) has already answered; async ones answer later.
 	return not _in_flight and _last_send_ok
 
 
-## TRANSPORT: the only place a batch leaves the addon. Must call _on_batch_result exactly once.
-## v0 prints one JSON line per batch (and appends it to user://afterplay_log.jsonl).
-## Day 2 replaces the body with JavaScriptBridge (web) / HTTPRequest (native) and calls
-## _on_batch_result from the response callback.
-func _send_batch(batch: Array[Dictionary], batch_number: int) -> void:
-	var line: String = JSON.stringify({
+## Page or game is closing: hand every buffered event to the transport now without waiting
+## for answers (web uses keepalive fetches). Results of these batches are ignored.
+func _flush_final() -> void:
+	if _transport == null or not _transport.is_ready():
+		return
+	var loops: int = 0
+	while _batcher.size() > 0 and loops < MAX_FLUSH_LOOPS:
+		var batch: Array[Dictionary] = _batcher.take_batch(now())
+		_batch_number += 1
+		_send_batch(batch, _batch_number, true)
+		loops += 1
+
+
+func _send_batch(batch: Array[Dictionary], batch_number: int, final: bool) -> void:
+	# Events recorded before the API session existed carry the provisional id.
+	for ev: Dictionary in batch:
+		ev["session_id"] = session_id
+	var body: String = JSON.stringify({
 		"playtest_id": config.playtest_id,
 		"session_id": session_id,
 		"batch": batch_number,
 		"sent_at": Ulid.now_ms(),
 		"events": batch,
 	})
-	if config.print_to_console:
-		print(line)
-	if config.log_to_file:
-		_append_log(line)
-	_on_batch_result(batch, batch_number, true)
+	_transport.send_batch(batch_number, body, final)
 
 
-func _on_batch_result(batch: Array[Dictionary], batch_number: int, ok: bool) -> void:
+func _on_batch_done(batch_number: int, result: int) -> void:
+	if not _in_flight or batch_number != _in_flight_number:
+		return  # a final-flush batch, or a stale answer
+	var batch: Array[Dictionary] = _in_flight_batch
+	_in_flight_batch = []
 	_in_flight = false
-	_last_send_ok = ok
-	if ok:
-		_batcher.mark_sent()
-		batch_flushed.emit(batch_number, batch.size())
-	else:
-		_batcher.mark_failed(batch, now())
+	match result:
+		Transport.Result.OK:
+			_last_send_ok = true
+			_batcher.mark_sent()
+			batch_flushed.emit(batch_number, batch.size())
+		Transport.Result.DROP:
+			_last_send_ok = false
+			_batcher.mark_rejected(batch.size())
+			if not _drop_warned:
+				_drop_warned = true
+				push_warning("[afterplay] the API rejected batch %d; dropped %d events." % [batch_number, batch.size()])
+		_:
+			_last_send_ok = false
+			_batcher.mark_failed(batch, now())
 
 
-func _append_log(line: String) -> void:
-	var file: FileAccess = FileAccess.open(LOG_PATH, FileAccess.READ_WRITE)
-	if file == null:
-		file = FileAccess.open(LOG_PATH, FileAccess.WRITE)
-	if file == null:
-		if not _log_warned:
-			_log_warned = true
-			push_warning("[afterplay] can't write %s (error %d); console only." % [LOG_PATH, FileAccess.get_open_error()])
-		return
-	file.seek_end()
-	file.store_line(line)
-	file.close()
+func _on_session_ready(server_session_id: String) -> void:
+	session_id = server_session_id
+	session_started.emit(server_session_id)
+
+
+func _on_page_hidden() -> void:
+	_end_session("pagehide")
+
+
+func _make_transport() -> Transport:
+	var in_editor: bool = OS.has_feature("editor")
+	if OS.has_feature("web"):
+		if WebTransport.host_available():
+			return WebTransport.new()
+		push_warning("[afterplay] no afterplayHost on this page; batches go to the browser console.")
+	elif not in_editor or config.send_from_editor:
+		if _http_configured():
+			return HttpTransport.new(config.endpoint, config.playtest_id)
+		push_warning("[afterplay] set endpoint and a pt_ playtest_id in afterplay_config.tres to upload; logging locally.")
+	return ConsoleTransport.new(config.print_to_console, config.log_to_file)
+
+
+func _http_configured() -> bool:
+	var re: RegEx = RegEx.create_from_string(PLAYTEST_ID_PATTERN)
+	return config.endpoint.begins_with("http") and re.search(config.playtest_id) != null
 
 
 # --- Session end ------------------------------------------------------------
@@ -369,7 +436,9 @@ func _end_session(reason: String) -> void:
 		_record("level_end", {"level_id": _level_id, "result": "quit", "duration": now() - _level_start_t, "reason": reason})
 		_record_quit(reason)
 		_level_id = ""
-	flush()
+	_flush_final()
+	if _transport != null:
+		_transport.end_session(reason)
 	_session_ended = true
 
 

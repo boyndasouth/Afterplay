@@ -75,6 +75,13 @@ func mark_sent() -> void:
 	_retry_at = 0.0
 
 
+## The server refused a batch for good (e.g. 4xx): count it as dropped and clear the backoff.
+func mark_rejected(count: int) -> void:
+	dropped_count += count
+	_failures = 0
+	_retry_at = 0.0
+
+
 ## Puts a failed batch back at the front (still respecting the cap) and schedules a retry.
 func mark_failed(batch: Array[Dictionary], now: float) -> void:
 	var merged: Array[Dictionary] = []
