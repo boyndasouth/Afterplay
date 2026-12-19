@@ -56,6 +56,17 @@ func send_batch(batch_number: int, body: String, final: bool) -> void:
 	_host.call("sendBatch", batch_number, body, _batch_cb, final)
 
 
+## Tells the host page the game ended the session (quit, window closed, tree exit). On the
+## player page this lets it flush the last audio chunk and call /end. Hosts without
+## endSession (older bridges) are left alone; never raises if the page is gone.
+func end_session(reason: String) -> void:
+	if _host == null:
+		return
+	if _host.get("endSession") == null:
+		return
+	_host.call("endSession", reason)
+
+
 func _on_js_session(args: Array) -> void:
 	if args.is_empty():
 		return

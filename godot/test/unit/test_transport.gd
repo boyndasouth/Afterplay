@@ -62,6 +62,15 @@ func test_web_host_is_absent_outside_the_browser() -> void:
 	assert_eq(results, [[3, Transport.Result.RETRY]])
 
 
+func test_web_end_session_without_a_host_is_a_safe_no_op() -> void:
+	var t: WebTransport = WebTransport.new()
+	nodes.append(t)
+	t.start()
+	t.end_session("quit")
+	t.end_session("quit")
+	assert_false(t.is_ready())
+
+
 func test_http_transport_retries_until_it_has_a_session() -> void:
 	var t: HttpTransport = HttpTransport.new("http://127.0.0.1:9/", "pt_01JFAKEP1AYTE5T000000000AB")
 	nodes.append(t)
