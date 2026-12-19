@@ -51,7 +51,7 @@ This positioning answers the industry's AI skepticism directly, and it's the sto
 3. **Ingest API** on Cloudflare Workers (Hono), with storage in D1 + R2.
 4. **Transcription**: think-aloud audio chunks → Whisper (Workers AI) → timestamped transcript lines.
 5. **Synthesis pipeline**: align events and speech → cluster friction → LLM write-up with event-ID citations → validation pass.
-6. **Dashboard** (SvelteKit on Pages): map with paths, confusion-heat and death layers; session replay scrubber; event and transcript feed; finding cards with Accept / Reject / By design.
+6. **Dashboard** (SvelteKit on Cloudflare Workers): map with paths, confusion-heat and death layers; session replay scrubber; event and transcript feed; finding cards with Accept / Reject / By design.
 7. **Demo game**: a small Godot 2D level ("Ember Hollow, Level 2") with built-in friction: spike corridor, moving-platform bridge, hidden key room, locked gate.
 8. **Deployed and public**: live URL, README with GIF, seeded demo playtest.
 
@@ -71,12 +71,14 @@ This positioning answers the industry's AI skepticism directly, and it's the sto
 ```
  Tester browser                                   Cloudflare
 ┌──────────────────────────────┐           ┌───────────────────────────────┐
-│ Web player page (SvelteKit)  │           │ Worker API (Hono, TypeScript) │
-│  ├─ consent + mic toggle     │  events   │  POST /v1/sessions            │
-│  ├─ MediaRecorder (30s chunks)├─────────▶│  POST /v1/sessions/:id/events │
-│  └─ <canvas> Godot web build │  audio    │  PUT  /v1/sessions/:id/audio  │
-│       └─ afterplay autoload ─┼──────────▶│  POST /v1/sessions/:id/end    │
-│          (JavaScriptBridge)  │           └──────┬─────────────┬──────────┘
+│ Web player page /p/:id       │           │ Worker API (Hono, TypeScript) │
+│  (SvelteKit on Workers)      │  audio    │  POST /v1/sessions            │
+│  ├─ consent + mic toggle     ├──────────▶│  PUT  /v1/sessions/:id/audio  │
+│  ├─ MediaRecorder (30s chunks)│  /end    │  POST /v1/sessions/:id/end    │
+│  └─ <iframe> /play/:id/      │           │  POST /v1/sessions/:id/events │
+│      ▲ postMessage session   │  events   │  GET  /play/:id/* (R2 build)  │
+│      └─ Godot build + host ──┼──────────▶│                               │
+│         bridge (JS)          │           └──────┬─────────────┬──────────┘
 └──────────────────────────────┘                  │             │
                                            ┌──────▼───┐   ┌─────▼─────┐
                                            │   D1     │   │    R2     │
@@ -95,7 +97,7 @@ This positioning answers the industry's AI skepticism directly, and it's the sto
                                            └──────────────┬────────────┘
  Designer browser                                         │
 ┌──────────────────────────────┐                          │
-│ Dashboard (SvelteKit/Pages)  │◀─────────────────────────┘
+│ Dashboard (SvelteKit/Workers)│◀─────────────────────────┘
 │  DuckDB-WASM over exported   │   GET /v1/playtests/:id/export.parquet
 │  events → heat layers, stats │
 └──────────────────────────────┘
@@ -112,7 +114,7 @@ This positioning answers the industry's AI skepticism directly, and it's the sto
 | Async jobs | **Cloudflare Queues** (on the Free plan: 10,000 ops/day, 24h retention) + a cron Worker that re-enqueues pending jobs | New |
 | Speech-to-text | **Workers AI** `@cf/openai/whisper` (41.14 neurons/audio min) | New |
 | LLM | Workers AI `@cf/meta/llama-3.3-70b-instruct-fp8-fast`; budget fallback `@cf/meta/llama-3.1-8b-instruct-fp8-fast` (last resort: Gemini API free tier) | New provider |
-| Frontend | **SvelteKit** on Cloudflare Pages | New (replaces React/Next) |
+| Frontend | **SvelteKit 3** on Cloudflare Workers (`@sveltejs/adapter-cloudflare`, Workers Static Assets; Pages is no longer the adapter's target) | New (replaces React/Next) |
 | Analytics in browser | **DuckDB-WASM** + Parquet export | New |
 | Validation | **Zod** schemas shared by API and dashboard | New |
 | Tests | Vitest + `@cloudflare/vitest-pool-workers`; GUT for GDScript | New |
@@ -143,13 +145,14 @@ Afterplay.level_end(level_id: String, result: String)  # "complete"|"quit"
 - **Position sampling** at 2 Hz (configurable): `{t, x, y, zone_id}`.
 - **Idle detection**: no input AND speed < threshold for ≥ 4s → `idle_start`; resumes → `idle_end` with duration. This is the main "confusion" signal.
 - **Zone enter/exit** from every `AfterplayZone`; events carry the zone's **NodePath**, which becomes the "scene node" on finding cards.
-- **Batching**: flush every 5s or 50 events via `JavaScriptBridge` → host page → `fetch`. This keeps network code out of GDScript on web; native builds use `HTTPRequest`.
-- **Session clock**: monotonic `t` in seconds since session start, shared with the host page so audio and events line up.
+- **Batching**: flush every 5s or 50 events via `JavaScriptBridge` → host bridge script (injected by the Worker into the served build) → `fetch`. This keeps network code out of GDScript on web; native builds use `HTTPRequest`.
+- **Session handoff (web)**: the player page at `web/` route `/p/[playtestId]` creates the session (`POST /v1/sessions`) and embeds the build from the API origin in a cross-origin iframe at `/play/:playtestId/#embed&t0=<epoch ms>`. The host bridge posts `afterplay:hello` to the parent; the page replies with `afterplay:session {sessionId, uploadToken, testerLabel}` via `postMessage` with an exact target origin. The bridge accepts it only from `window.parent` with an origin listed in `WEB_ORIGINS`. When the game quits, the addon calls `endSession()` and the bridge posts `afterplay:ended`; the page flushes the last audio chunk and calls `/end`. Opened directly (no `#embed`), the build creates its own session and calls `/end` itself.
+- **Session clock**: monotonic `t` in seconds since session start, shared with the host page so audio and events line up. The page passes its clock origin as `t0` in the iframe hash; the iframe offsets by `t0 - performance.timeOrigin`. Each audio chunk carries its start time on this clock.
 - **Failure handling**: queue in memory, retry with backoff, drop after 500 buffered events (never stall the game).
 
 ### Export settings
 - Web export with **threads disabled** (Godot 4.3+), so no COOP/COEP headers are needed.
-- Builds are uploaded to R2 via `npm run upload-build -- --playtest <id> --dir ./export/web` (the `.wasm` is too big for Pages' per-file limit, so R2 serves it through the Worker).
+- Builds are uploaded to R2 via `npm run upload-build -- --playtest <id> --dir ./export/web` (the `.wasm` is too big for the static-assets per-file limit, so R2 serves it through the Worker at `/play/:playtestId/`).
 
 ## 7. Event schema
 

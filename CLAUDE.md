@@ -21,16 +21,19 @@ afterplay/
 ├─ api/                      # Cloudflare Worker (Hono)
 │  ├─ src/index.ts           # routes
 │  ├─ src/ingest/            # sessions, events, audio
+│  ├─ src/play/              # serves Godot builds from R2 at /play/:playtestId/ + host bridge
+│  ├─ src/queue/             # queue producer (enqueueJob) and consumer
 │  ├─ src/pipeline/          # transcribe, align, cluster, writeup, validate
 │  ├─ src/ai.ts              # ONLY place that calls Workers AI / Gemini
 │  ├─ src/config.ts          # tunable constants (idle threshold, death penalty, DBSCAN eps)
 │  ├─ migrations/            # D1 SQL migrations (0001_init.sql, …)
 │  ├─ test/
 │  └─ wrangler.toml
-├─ web/                      # SvelteKit (Cloudflare Pages): player page + dashboard
-│  ├─ src/routes/play/[playtestId]/
-│  ├─ src/routes/dash/[playtestId]/
-│  └─ src/lib/duck.ts        # DuckDB-WASM helpers
+├─ web/                      # SvelteKit 3 on Cloudflare Workers (adapter-cloudflare): player page + dashboard
+│  ├─ vite.config.ts         # SvelteKit config lives here (svelte.config.js is not supported in Kit 3)
+│  ├─ src/routes/p/[playtestId]/     # tester player page: consent, mic, recorder, embeds the game
+│  ├─ src/routes/dash/[playtestId]/  # dashboard (Day 6, not built yet)
+│  └─ src/lib/               # imported as #lib/* (package.json "imports"); duck.ts (DuckDB-WASM) comes on Day 6
 ├─ godot/
 │  ├─ addons/afterplay/      # the addon (GDScript)
 │  └─ demo/                  # "Ember Hollow" demo level with 4 planted friction points
@@ -48,14 +51,14 @@ pnpm -F api test                # vitest with @cloudflare/vitest-pool-workers
 pnpm -F api db:migrate:local    # wrangler d1 migrations apply afterplay --local
 pnpm -F api db:migrate:remote
 pnpm -F api deploy
-pnpm -F web dev
-pnpm -F web build && pnpm -F web deploy
+pnpm -F web dev                 # http://localhost:5173/p/<playtestId>, talks to the API at VITE_AFTERPLAY_API
+pnpm -F web build               # web deploy (wrangler deploy to Workers) is set up on Day 7
 pnpm upload-build -- --playtest <id> --dir godot/export/web
 pnpm seed-demo
 pnpm typecheck && pnpm lint     # run before saying a task is done
 ```
 
-Godot: open `godot/` in Godot 4.4+. Export preset **"Web (no threads)"** goes to `godot/export/web/`. GDScript tests use GUT (`godot --headless -s addons/gut/gut_cmdln.gd`).
+Godot: open `godot/` in Godot 4.8 (the project file is saved in 4.8 format). Export preset **"Web (no threads)"** goes to `godot/export/web/`. GDScript tests use GUT (`godot --headless -s addons/gut/gut_cmdln.gd`).
 
 ## Environment notes (developer machine)
 
@@ -73,6 +76,8 @@ Godot: open `godot/` in Godot 4.4+. Export preset **"Web (no threads)"** goes to
 - **IDs**: ULIDs with prefixes (`pt_`, `ses_`, `evt_`, `utt_`, `cl_`, `fnd_`).
 - **Time**: event `t` is float seconds since session start. Wall-clock fields are Unix ms integers.
 - **AI calls** go only through `api/src/ai.ts` (`transcribe()`, `writeFinding()`). Pipeline code never calls a model directly, so the provider stays swappable.
+- **SvelteKit 3**: config goes in `sveltekit({...})` in `web/vite.config.ts`; `web/tsconfig.json` extends `$app/tsconfig`; import shared code with `#lib/...`, not `$lib`. Player page is client-only (`ssr = false`).
+- **Player handoff**: the web page creates the session, then embeds the game from the API at `/play/:playtestId/#embed&t0=<epoch ms>` in a cross-origin iframe. The game's host bridge posts `afterplay:hello`; the page answers with `afterplay:session {sessionId, uploadToken, testerLabel}` via `postMessage` (exact target origin, both sides check origin and source). The game posts `afterplay:ended` when it quits; the page then flushes audio and calls `/end`. Allowed page origins come from `WEB_ORIGINS` in wrangler.toml (also used for CORS). Message schemas are in `shared/src/schema.ts`.
 - **Svelte 5** runes syntax. Styling with plain CSS and custom properties (match the Fieldnotes demo look: Literata, white/ink, carmine accent, prussian blue for selection, dark game map). No component library.
 - **GDScript**: static typing (`var x: int`), `snake_case`, signals over polling, and nothing that blocks the main thread. The addon must never crash or stall the game when the network fails.
 
