@@ -40,3 +40,15 @@ queue = "afterplay-jobs"
 max_batch_size = 10
 max_batch_timeout = 2
 max_retries = 3
+
+# Workers AI (SPEC §13). No local emulator exists: under `wrangler dev` every call runs on
+# Cloudflare and spends real neurons from the 10,000/day free allocation. `remote = true` says
+# so explicitly. Tests set remoteBindings: false and use a fake binding (vitest.config.ts).
+[ai]
+binding = "AI"
+remote = true
+
+# Re-enqueues due 'pending' / 'waiting_budget' jobs and recovers stalled 'running' ones
+# (SPEC §13 rule 4). Locally: curl http://localhost:8787/cdn-cgi/local/scheduled
+[triggers]
+crons = ["*/15 * * * *"]
