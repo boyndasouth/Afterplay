@@ -21,3 +21,22 @@ migrations_dir = "migrations"
 [[r2_buckets]]
 binding = "BUCKET"
 bucket_name = "afterplay"
+
+# Origins allowed to call /v1 from the browser (CORS) and to hand a session to an embedded
+# game via postMessage. Comma-separated. The player page runs on Vite's dev server locally.
+[vars]
+WEB_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
+
+# Per-session processing (SPEC §13 rule 4). A message carries only {jobId}; durable state is
+# the D1 jobs row. The queue name is generic, not an account value. Create it once for
+# remote use with `pnpm -F api exec wrangler queues create afterplay-jobs`.
+# `wrangler dev` and the tests run it locally in Miniflare.
+[[queues.producers]]
+binding = "QUEUE"
+queue = "afterplay-jobs"
+
+[[queues.consumers]]
+queue = "afterplay-jobs"
+max_batch_size = 10
+max_batch_timeout = 2
+max_retries = 3

@@ -144,5 +144,70 @@ export const EndSessionResponse = z.object({
   status: z.literal('ended'),
   /** The pending per-session job; the same id on repeated calls. */
   jobId: JobId,
+  /** true only on the call that created the job and sent its queue message. */
+  enqueued: z.boolean(),
 });
 export type EndSessionResponse = z.infer<typeof EndSessionResponse>;
+
+// --- Audio chunks (SPEC §5, §9, §12) -------------------------------------------
+
+/** At most 120 chunks per session (SPEC §9): 60 minutes of think-aloud at 30 s each. */
+export const MAX_AUDIO_CHUNKS = 120;
+/** Upper bound for one ≤ 30 s WebM/Opus chunk. The player records ~24 kbps (~90 KB per chunk). */
+export const MAX_AUDIO_CHUNK_BYTES = 512 * 1024;
+/** Target chunk length; the recorder restarts after this many ms so each chunk is a standalone WebM. */
+export const AUDIO_CHUNK_MS = 30_000;
+/** Request header: the chunk's start time on the game's session clock (float seconds). */
+export const AUDIO_CHUNK_START_HEADER = 'X-Afterplay-Chunk-Start';
+/** Optional request header: the chunk's recorded length in seconds. */
+export const AUDIO_CHUNK_DURATION_HEADER = 'X-Afterplay-Chunk-Duration';
+
+/** R2 key for a chunk: audio/{sessionId}/{chunk}.webm (SPEC §8). */
+export function audioChunkKey(sessionId: string, chunk: number): string {
+  return `audio/${sessionId}/${chunk}.webm`;
+}
+
+/** `:chunk` path segment: 0..119 as a plain decimal (no signs, no leading zeros). */
+export const AudioChunkIndex = z
+  .string()
+  .regex(/^(0|[1-9][0-9]{0,3})$/, 'expected a chunk index')
+  .transform(Number);
+
+/** Session-clock seconds, as sent in the chunk headers. */
+export const AudioSeconds = z
+  .string()
+  .regex(/^[0-9]{1,6}(\.[0-9]{1,6})?$/, 'expected seconds as a decimal')
+  .transform(Number);
+
+/** PUT /v1/sessions/:id/audio/:chunk */
+export const AudioChunkResponse = z.object({
+  chunk: z.number().int().nonnegative(),
+  key: z.string(),
+  /** false when this chunk was already stored (a retried upload); the first upload wins. */
+  stored: z.boolean(),
+});
+export type AudioChunkResponse = z.infer<typeof AudioChunkResponse>;
+
+// --- Queue (SPEC §13 rule 4) ---------------------------------------------------
+
+/** The only thing a queue message carries: a pointer to the durable row in `jobs`. */
+export const JobMessage = z.object({ jobId: JobId });
+export type JobMessage = z.infer<typeof JobMessage>;
+
+// --- Player page <-> game iframe (postMessage) ---------------------------------
+
+/** Parent page -> game iframe: the session the page created. Sent with an exact targetOrigin. */
+export const HostSessionMessage = z.object({
+  type: z.literal('afterplay:session'),
+  sessionId: SessionId,
+  uploadToken: z.string().min(16).max(256),
+  testerLabel: z.string(),
+});
+export type HostSessionMessage = z.infer<typeof HostSessionMessage>;
+
+/** Game iframe -> parent page. `hello`: the bridge is listening. `ended`: the game ended the session. */
+export const GameMessage = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('afterplay:hello') }),
+  z.object({ type: z.literal('afterplay:ended'), reason: z.string().max(64) }),
+]);
+export type GameMessage = z.infer<typeof GameMessage>;
