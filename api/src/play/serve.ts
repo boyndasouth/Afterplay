@@ -3,6 +3,7 @@ import { PlaytestId } from '@afterplay/shared';
 import { BUILD_ASSET_MAX_AGE } from '../config';
 import { mimeFor } from './mime';
 import { hostBridgeTags } from './host-bridge';
+import { webOrigins } from '../origins';
 import type { AppBindings } from '../types';
 
 export const play = new Hono<AppBindings>();
@@ -52,8 +53,8 @@ play.get('/:playtestId/*', async (c) => {
   const response = new Response(object.body, { status: 200, headers });
   if (!isHtml || rest !== 'index.html') return response;
 
-  // Day 2 host bridge: injected at the top of <head> so it runs before Godot's engine script.
-  const tags = hostBridgeTags(playtestId);
+  // Host bridge: injected at the top of <head> so it runs before Godot's engine script.
+  const tags = hostBridgeTags(playtestId, webOrigins(c.env.WEB_ORIGINS));
   return new HTMLRewriter()
     .on('head', {
       element(el) {

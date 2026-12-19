@@ -23,7 +23,7 @@ describe('GET /play/:playtestId/*', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('Content-Type')).toBe('text/html; charset=utf-8');
     const html = await res.text();
-    expect(html).toMatch(/<head><script>window\.__AFTERPLAY__=\{"playtestId":"pt_01JFAKEP1AYTE5T000000000AB","api":"\/v1"\};<\/script><script>/);
+    expect(html).toMatch(/<head><script>window\.__AFTERPLAY__=\{"playtestId":"pt_01JFAKEP1AYTE5T000000000AB","api":"\/v1","webOrigins":\["http:\/\/localhost:5173","http:\/\/127\.0\.0\.1:5173"\]\};<\/script><script>/);
     expect(html).toContain('window.afterplayHost');
     expect(html).toContain('<title>Ember Hollow</title>');
   });
