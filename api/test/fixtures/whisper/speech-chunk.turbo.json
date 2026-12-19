@@ -1,0 +1,74 @@
+{
+ "transcription_info": {
+  "language": "en",
+  "language_probability": 0.99951171875,
+  "duration": 30,
+  "duration_after_vad": 2.144
+ },
+ "text": "I feel like Joan could be hiring me.",
+ "word_count": 8,
+ "segments": [
+  {
+   "start": 20.05,
+   "end": 21.79,
+   "text": " I feel like Joan could be hiring me.",
+   "temperature": 0,
+   "avg_logprob": -0.4856770982344945,
+   "compression_ratio": 0.8181818181818182,
+   "no_speech_prob": 0,
+   "words": [
+    {
+     "word": " I",
+     "start": 20.05,
+     "end": 20.43
+    },
+    {
+     "word": " feel",
+     "start": 20.43,
+     "end": 20.51
+    },
+    {
+     "word": " like",
+     "start": 20.51,
+     "end": 20.63
+    },
+    {
+     "word": " Joan",
+     "start": 20.63,
+     "end": 20.85
+    },
+    {
+     "word": " could",
+     "start": 20.85,
+     "end": 21.05
+    },
+    {
+     "word": " be",
+     "start": 21.05,
+     "end": 21.19
+    },
+    {
+     "word": " hiring",
+     "start": 21.19,
+     "end": 21.49
+    },
+    {
+     "word": " me.",
+     "start": 21.49,
+     "end": 21.79
+    }
+   ],
+   "word_count": 8
+  }
+ ],
+ "vtt": "WEBVTT\n\n00:20.050 --> 00:20.430\n I\n\n00:20.430 --> 00:20.510\n feel\n\n00:20.510 --> 00:20.630\n like\n\n00:20.630 --> 00:20.850\n Joan\n\n00:20.850 --> 00:21.050\n could\n\n00:21.050 --> 00:21.190\n be\n\n00:21.190 --> 00:21.490\n hiring\n\n00:21.490 --> 00:21.790\n me.\n\n",
+ "usage": {
+  "prompt_tokens": 0,
+  "completion_tokens": 0,
+  "total_tokens": 0,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "neurons": 23.315118851999998
+ }
+}

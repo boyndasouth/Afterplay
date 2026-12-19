@@ -1,0 +1,282 @@
+/**
+ * The ONLY module that calls an AI model (CLAUDE.md). Pipeline code calls `transcribe()` here and
+ * never touches `env.AI`, so the provider stays swappable: anything implementing `AIProvider`
+ * (Workers AI today, Gemini later) can be passed in.
+ *
+ * Budget guard (SPEC §13): before every call the cost is estimated and checked against today's
+ * spend in `ai_usage` (UTC day); after it, the actual spend is recorded. Over a threshold the call
+ * is not made and `BudgetExceededError` tells the job to wait for the next 00:00 UTC.
+ */
+import { z } from 'zod';
+import {
+  AUDIO_BYTES_PER_SEC_ESTIMATE,
+  AUDIO_CHUNK_MAX_SEC,
+  HARD_STOP_NEURONS,
+  LLM_FALLBACK_MODEL,
+  LLM_FALLBACK_NEURONS,
+  LLM_MODEL,
+  NEURONS_PER_AUDIO_MIN,
+  TRANSCRIBE_MODEL,
+  TRANSCRIBE_VAD_FILTER,
+  WHISPER_STOP_NEURONS,
+  WHISPER_TURBO_MODEL,
+  type TranscribeModel,
+} from './config';
+import { hallucinationOnset, segmentsFromWords } from './pipeline/cleanup';
+
+// --- Provider-neutral shapes ------------------------------------------------------------------
+
+export type TranscriptWord = { word: string; start: number; end: number };
+
+/** One stretch of speech, times in seconds from the start of the chunk. */
+export type TranscriptSegment = {
+  start: number;
+  end: number;
+  text: string;
+  words: TranscriptWord[];
+  /** Provider's probability that the segment is not speech, when it reports one. */
+  noSpeechProb?: number;
+  /** gzip compression ratio of the text, when reported (high = repetition loop). */
+  compressionRatio?: number;
+};
+
+export type ProviderTranscript = {
+  segments: TranscriptSegment[];
+  /** Audio length the provider measured, if it reports it. */
+  durationSec: number | null;
+  /** Neurons the provider says the call used, if it reports them. */
+  neurons: number | null;
+  /** whisper (v1): the invented tail cut off by hallucinationOnset(), for the log. */
+  discardedTail?: string;
+};
+
+export type TranscribeRequest = { model: TranscribeModel; audio: Uint8Array; vadFilter: boolean };
+
+/** What a model provider must implement. Gemini (SPEC §16) would be a second implementation. */
+export interface AIProvider {
+  readonly name: string;
+  transcribe(req: TranscribeRequest): Promise<ProviderTranscript>;
+}
+
+// --- Errors -------------------------------------------------------------------------------------
+
+/** The daily budget does not allow this call. The job should wait until `resumeAt` (Unix ms). */
+export class BudgetExceededError extends Error {
+  constructor(
+    readonly resumeAt: number,
+    readonly spent: number,
+    readonly limit: number,
+  ) {
+    super(`AI budget: ${Math.round(spent)} neurons spent today, limit ${limit}; resumes ${new Date(resumeAt).toISOString()}`);
+    this.name = 'BudgetExceededError';
+  }
+}
+
+/** Workers AI over capacity (3040) or a network blip: worth retrying later. */
+export class TransientAIError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'TransientAIError';
+  }
+}
+
+/** Maps a provider error to ours. Workers AI errors read like "3040: Capacity temporarily exceeded". */
+export function classifyAIError(err: unknown, now: number): Error {
+  const message = err instanceof Error ? err.message : String(err);
+  if (/\b4006\b|daily free allocation/i.test(message)) {
+    // The platform itself says the allowance is gone: same handling as our own guard.
+    return new BudgetExceededError(nextUtcMidnight(now), Number.NaN, HARD_STOP_NEURONS);
+  }
+  if (/\b3040\b|capacity|temporar|timed? ?out|network|connection|\b5\d\d\b/i.test(message)) {
+    return new TransientAIError(message);
+  }
+  return err instanceof Error ? err : new Error(message);
+}
+
+// --- UTC day helpers ---------------------------------------------------------------------------
+
+/** YYYY-MM-DD of `ms` in UTC: the `ai_usage.day` key. */
+export function utcDay(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+/** The next 00:00 UTC strictly after `ms`, when the free allocation resets. */
+export function nextUtcMidnight(ms: number): number {
+  const d = new Date(ms);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1);
+}
+
+// --- Budget rules (pure) ----------------------------------------------------------------------
+
+export type CallKind = 'transcribe' | 'writeup';
+
+export type BudgetDecision = { ok: true } | { ok: false; limit: number };
+
+/**
+ * SPEC §13 rules 2-3. A call is allowed only if today's spend plus its estimate stays within the
+ * limit for its kind: 7,000 for Whisper (so ~3,000 stay for write-ups), 9,500 for anything.
+ */
+export function budgetDecision(kind: CallKind, spent: number, estimate: number): BudgetDecision {
+  const after = spent + estimate;
+  if (after > HARD_STOP_NEURONS) return { ok: false, limit: HARD_STOP_NEURONS };
+  if (kind === 'transcribe' && after > WHISPER_STOP_NEURONS) return { ok: false, limit: WHISPER_STOP_NEURONS };
+  return { ok: true };
+}
+
+/** SPEC §13 rule 3: write-ups use the 8B model once today's spend is over 8,500. Used from Day 5. */
+export function pickLlmModel(spent: number): string {
+  return spent > LLM_FALLBACK_NEURONS ? LLM_FALLBACK_MODEL : LLM_MODEL;
+}
+
+/** Neurons for `durationSec` of audio on `model`. */
+export function transcribeCost(model: TranscribeModel, durationSec: number): number {
+  return (NEURONS_PER_AUDIO_MIN[model] * Math.max(0, durationSec)) / 60;
+}
+
+/** Chunk length for the estimate: R2 metadata if the player sent it, else from the byte size. */
+export function estimateAudioSec(byteLength: number, metadataDuration: number | null): number {
+  if (metadataDuration !== null && Number.isFinite(metadataDuration) && metadataDuration > 0) {
+    return Math.min(metadataDuration, AUDIO_CHUNK_MAX_SEC);
+  }
+  return Math.min(byteLength / AUDIO_BYTES_PER_SEC_ESTIMATE, AUDIO_CHUNK_MAX_SEC);
+}
+
+// --- ai_usage ----------------------------------------------------------------------------------
+
+export async function neuronsSpentToday(db: D1Database, now: number): Promise<number> {
+  const row = await db
+    .prepare('SELECT COALESCE(SUM(neurons), 0) AS spent FROM ai_usage WHERE day = ?1')
+    .bind(utcDay(now))
+    .first<{ spent: number }>();
+  return row?.spent ?? 0;
+}
+
+export async function recordUsage(db: D1Database, now: number, model: string, neurons: number): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO ai_usage (day, model, neurons, calls) VALUES (?1, ?2, ?3, 1)
+       ON CONFLICT (day, model) DO UPDATE SET neurons = neurons + excluded.neurons, calls = calls + 1`,
+    )
+    .bind(utcDay(now), model, neurons)
+    .run();
+}
+
+/** Throws BudgetExceededError if `kind` may not spend `estimate` neurons now. */
+export async function assertBudget(db: D1Database, kind: CallKind, estimate: number, now: number): Promise<number> {
+  const spent = await neuronsSpentToday(db, now);
+  const decision = budgetDecision(kind, spent, estimate);
+  if (!decision.ok) throw new BudgetExceededError(nextUtcMidnight(now), spent, decision.limit);
+  return spent;
+}
+
+// --- transcribe() ------------------------------------------------------------------------------
+
+export type TranscribeResult = ProviderTranscript & { model: TranscribeModel; neurons: number };
+
+export type TranscribeOptions = {
+  audio: Uint8Array;
+  /** From the chunk's R2 metadata, if present. */
+  durationSec: number | null;
+  model?: TranscribeModel;
+  now?: () => number;
+};
+
+/**
+ * Stage 1 entry point: budget check → provider call → record spend. Throws BudgetExceededError
+ * (no call made), TransientAIError (retry later) or the provider's error.
+ */
+export async function transcribe(db: D1Database, provider: AIProvider, opts: TranscribeOptions): Promise<TranscribeResult> {
+  const now = opts.now ?? Date.now;
+  const model = opts.model ?? TRANSCRIBE_MODEL;
+  const estimate = transcribeCost(model, estimateAudioSec(opts.audio.byteLength, opts.durationSec));
+  await assertBudget(db, 'transcribe', estimate, now());
+
+  let out: ProviderTranscript;
+  try {
+    out = await provider.transcribe({ model, audio: opts.audio, vadFilter: TRANSCRIBE_VAD_FILTER });
+  } catch (err) {
+    throw classifyAIError(err, now());
+  }
+  // Prefer what the provider reports; else price the measured (or estimated) length.
+  const neurons =
+    out.neurons ?? (out.durationSec !== null ? transcribeCost(model, out.durationSec) : estimate);
+  await recordUsage(db, now(), model, neurons);
+  return { ...out, model, neurons };
+}
+
+// --- Workers AI provider -----------------------------------------------------------------------
+
+const WhisperV1Output = z.object({
+  text: z.string(),
+  words: z.array(z.object({ word: z.string(), start: z.number(), end: z.number() })).optional(),
+});
+
+const TurboOutput = z.object({
+  transcription_info: z.object({ duration: z.number().optional() }).partial().optional(),
+  text: z.string(),
+  segments: z
+    .array(
+      z.object({
+        start: z.number(),
+        end: z.number(),
+        text: z.string(),
+        no_speech_prob: z.number().optional(),
+        compression_ratio: z.number().optional(),
+        words: z.array(z.object({ word: z.string(), start: z.number(), end: z.number() })).optional(),
+      }),
+    )
+    .optional(),
+  usage: z.object({ neurons: z.number().optional() }).partial().optional(),
+});
+
+/** Parses a Workers AI Whisper response (unknown → Zod) into provider-neutral segments. */
+export function parseWhisperOutput(model: TranscribeModel, raw: unknown): ProviderTranscript {
+  if (model === WHISPER_TURBO_MODEL) {
+    const out = TurboOutput.parse(raw);
+    return {
+      segments: (out.segments ?? []).map((s) => {
+        const seg: TranscriptSegment = {
+          start: s.start,
+          end: s.end,
+          text: s.text.trim(),
+          words: (s.words ?? []).map((w) => ({ word: w.word.trim(), start: w.start, end: w.end })),
+        };
+        if (s.no_speech_prob !== undefined) seg.noSpeechProb = s.no_speech_prob;
+        if (s.compression_ratio !== undefined) seg.compressionRatio = s.compression_ratio;
+        return seg;
+      }),
+      durationSec: out.transcription_info?.duration ?? null,
+      neurons: out.usage?.neurons ?? null,
+    };
+  }
+  const out = WhisperV1Output.parse(raw);
+  if (!out.words?.length) {
+    const text = out.text.trim();
+    return { segments: text ? [{ start: 0, end: 0, text, words: [] }] : [], durationSec: null, neurons: null };
+  }
+  const words = out.words.map((w) => ({ word: w.word.trim(), start: w.start, end: w.end })).filter((w) => w.word);
+  const onset = hallucinationOnset(words);
+  const result: ProviderTranscript = { segments: segmentsFromWords(words.slice(0, onset)), durationSec: null, neurons: null };
+  if (onset < words.length) result.discardedTail = words.slice(onset).map((w) => w.word).join(' ');
+  return result;
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+/** Workers AI through the `AI` binding. Accepts WebM/Opus chunks as recorded (checked 2026-12-19). */
+export function workersAIProvider(ai: Ai): AIProvider {
+  return {
+    name: 'workers-ai',
+    async transcribe({ model, audio, vadFilter }) {
+      const raw: unknown =
+        model === WHISPER_TURBO_MODEL
+          ? await ai.run(WHISPER_TURBO_MODEL, { audio: toBase64(audio), vad_filter: vadFilter })
+          : await ai.run('@cf/openai/whisper', { audio: Array.from(audio) });
+      return parseWhisperOutput(model, raw);
+    },
+  };
+}
