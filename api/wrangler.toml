@@ -1,0 +1,23 @@
+# Afterplay ingest Worker (SPEC §5, §9).
+# No account_id here: `wrangler login` picks your account, or set $env:CLOUDFLARE_ACCOUNT_ID
+# if your login has several. Keep account IDs out of git (CLAUDE.md).
+name = "afterplay-api"
+main = "src/index.ts"
+# Pinned to the newest date the bundled workerd supports (wrangler 4.176 -> workerd 2026-12-16).
+compatibility_date = "2026-12-16"
+
+[observability]
+enabled = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "afterplay"
+# Placeholder that works for local dev (wrangler keys local state by this id).
+# For remote: paste the "database_id" printed by `wrangler d1 create afterplay`.
+# A D1 database id is not a credential (every API call still needs your login).
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "afterplay"
