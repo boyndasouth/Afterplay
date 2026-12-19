@@ -112,6 +112,8 @@ export const IDLE_MIN_SEC = 10;
 export const DEATH_PENALTY_SEC = 8;
 /** Re-entering a zone sooner than this after leaving it is boundary jitter, not a backtrack. */
 export const BACKTRACK_MIN_SEC = 3;
+/** Zone exits this soon after a respawn are the teleport, not the player walking out. */
+export const RESPAWN_EXIT_GRACE_SEC = 1;
 /** DBSCAN over unzoned idle and death points, in game pixels. */
 export const DBSCAN_EPS_PX = 48;
 export const DBSCAN_MIN_PTS = 3;
