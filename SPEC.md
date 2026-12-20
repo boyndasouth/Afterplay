@@ -98,8 +98,8 @@ This positioning answers the industry's AI skepticism directly, and it's the sto
  Designer browser                                         │
 ┌──────────────────────────────┐                          │
 │ Dashboard (SvelteKit/Workers)│◀─────────────────────────┘
-│  DuckDB-WASM over exported   │   GET /v1/playtests/:id/export.parquet
-│  events → heat layers, stats │
+│  map layers, feed, replay    │   GET /v1/playtests/:id/dashboard, /timeline
+│  key figures from the API    │   (DuckDB-WASM cut on Day 6, §14)
 └──────────────────────────────┘
 ```
 
@@ -115,7 +115,7 @@ This positioning answers the industry's AI skepticism directly, and it's the sto
 | Speech-to-text | **Workers AI** `@cf/openai/whisper-large-v3-turbo` with `vad_filter: true` (46.63 neurons/audio min). Picked on Day 4 over `@cf/openai/whisper` (41.14), which has no segments, mis-times the first word and invents text on silence. Turbo gave correct segment times and returned nothing on a silent chunk. Switch with `TRANSCRIBE_MODEL` in `api/src/config.ts` | New |
 | LLM | Workers AI `@cf/meta/llama-3.3-70b-instruct-fp8-fast`; budget fallback `@cf/meta/llama-3.1-8b-instruct-fp8-fast` (last resort: Gemini API free tier) | New provider |
 | Frontend | **SvelteKit 3** on Cloudflare Workers (`@sveltejs/adapter-cloudflare`, Workers Static Assets; Pages is no longer the adapter's target) | New (replaces React/Next) |
-| Analytics in browser | **DuckDB-WASM** + Parquet export | New |
+| Analytics | Key figures computed in the API (Day 6). DuckDB-WASM was cut: npm `latest` 1.33.1-dev57 ships a 36 MB `duckdb-eh.wasm` (8 MB gzip), over the 25 MiB Workers Static Assets file limit, and nothing else needed Parquet | Cut |
 | Validation | **Zod** schemas shared by API and dashboard | New |
 | Tests | Vitest + `@cloudflare/vitest-pool-workers`; GUT for GDScript | New |
 
@@ -206,7 +206,7 @@ CREATE TABLE jobs (id TEXT PRIMARY KEY, kind TEXT CHECK (kind IN ('session','syn
 CREATE TABLE ai_usage (day TEXT, model TEXT, neurons REAL, calls INTEGER, PRIMARY KEY (day, model));
 ```
 
-R2 keys: `builds/{playtestId}/…`, `audio/{sessionId}/{chunkIndex}.webm`, `maps/{playtestId}.png` (level screenshot used as the dashboard background, captured by the addon's editor tool).
+R2 keys: `builds/{playtestId}/…`, `audio/{sessionId}/{chunkIndex}.webm`, `maps/{playtestId}.png` (level screenshot used as the dashboard background) and `maps/{playtestId}.json` (`MapManifest`: world bounds of the image + AfterplayZone rectangles), both written by the addon's command-line tool `tools/capture_map.gd` to a folder outside the game project and uploaded with `pnpm upload-map`. Without a manifest the dashboard estimates zone outlines from tester positions.
 
 ## 9. API (Hono)
 
@@ -220,7 +220,9 @@ R2 keys: `builds/{playtestId}/…`, `audio/{sessionId}/{chunkIndex}.webm`, `maps
 | POST | `/v1/playtests/:id/synthesize` | owner token | Enqueues cross-session synthesis |
 | GET | `/v1/playtests/:id/findings` | owner token | Findings + decisions |
 | PUT | `/v1/findings/:id/decision` | owner token | `{decision: accepted\|rejected\|by_design, note?}`; the finding must belong to the token's playtest |
-| GET | `/v1/playtests/:id/export.parquet` | owner token | Events + positions for DuckDB-WASM |
+| GET | `/v1/playtests/:id/dashboard` | owner token | Playtest, sessions by T-label with job status, key figures, map geometry |
+| GET | `/v1/playtests/:id/timeline` | owner token | Events, positions and transcript lines per T-label (map, feed, replay) |
+| GET | `/v1/playtests/:id/map.png` | owner token | Level screenshot from R2 |
 | GET | `/play/:playtestId/*` | public | Serves the web build from R2 with correct MIME types |
 
 Rate limits: ≤ 1 events POST/sec/session, ≤ 120 audio chunks/session.
@@ -279,7 +281,8 @@ Based on the Fieldnotes demo:
 - **Map**: level screenshot plus layers (paths / confusion heat / deaths), with zone outlines labeled in place.
 - **Replay scrubber**: pick a session, scrub the timeline, see the dot move; transcript lines appear at their timestamps.
 - **Feed**: Telemetry and Think-aloud tabs; clicking a finding filters the feed to its zone.
-- **Key figures**: finished, quit, deaths, median finish time, seconds stuck.
+- **Key figures**: finished, quit, deaths, median finish time, seconds stuck (computed in the API; "stuck" is the pipeline's idle signal).
+- Route `/d/:playtestId`. The owner token is asked for once and kept in the tab's sessionStorage only.
 - **Finding cards**: severity, testers affected, seconds-lost bar, evidence, quote with timestamp, scene node path, possible cause, question for next time, Accept / Reject / By design.
 - **Pipeline strip** showing processing status per stage.
 
@@ -336,7 +339,7 @@ Based on the Fieldnotes demo:
 | 3 | Web player page: consent, mic, MediaRecorder chunks → R2; session end → queue | Audio chunks in R2, session status `ended` |
 | 4 | Pipeline stages 1–3 (Whisper, align, cluster) with unit tests | Clusters table populated from 3 real sessions |
 | 5 | Stages 4–5 (LLM + validation) + findings API + decisions | Findings JSON passes Zod and citation checks |
-| 6 | SvelteKit dashboard: map layers, feed, cards, DuckDB-WASM figures | Dashboard matches the demo layout with live data |
+| 6 | SvelteKit dashboard: map layers, feed, cards, key figures (server-side; DuckDB-WASM cut) | Dashboard matches the demo layout with live data |
 | 7 | Run 10 sessions, evaluation numbers, README + GIF, deploy, polish | Public URL + metrics table in the README |
 
 **Cut order if behind:** replay scrubber → DBSCAN (keep zone grouping) → DuckDB-WASM (compute figures server-side) → audio (keep text "what were you thinking?" prompts on quit and death).

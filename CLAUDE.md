@@ -26,6 +26,7 @@ afterplay/
 │  ├─ src/pipeline/          # session job (transcribe, align), synthesis job (cluster, writeup), validate, templates
 │  ├─ src/pipeline/prompts/  # versioned LLM prompts (writeup.v2.ts is current; each exports PROMPT_VERSION)
 │  ├─ src/findings/          # GET findings read model + PUT decision route
+│  ├─ src/dashboard/         # GET dashboard (sessions, key figures, map geometry), timeline, map.png
 │  ├─ src/ai.ts              # ONLY place that calls Workers AI / Gemini
 │  ├─ src/config.ts          # tunable constants (idle threshold, death penalty, DBSCAN eps)
 │  ├─ migrations/            # D1 SQL migrations (0001_init.sql, …)
@@ -35,13 +36,15 @@ afterplay/
 ├─ web/                      # SvelteKit 3 on Cloudflare Workers (adapter-cloudflare): player page + dashboard
 │  ├─ vite.config.ts         # SvelteKit config lives here (svelte.config.js is not supported in Kit 3)
 │  ├─ src/routes/p/[playtestId]/     # tester player page: consent, mic, recorder, embeds the game
-│  ├─ src/routes/dash/[playtestId]/  # dashboard (Day 6, not built yet)
-│  └─ src/lib/               # imported as #lib/* (package.json "imports"); duck.ts (DuckDB-WASM) comes on Day 6
+│  ├─ src/routes/d/[playtestId]/     # designer dashboard: owner token in sessionStorage only
+│  └─ src/lib/               # imported as #lib/* (package.json "imports"); dashboard/ = pure shaping modules (+ *.test.ts) and components
 ├─ godot/
 │  ├─ addons/afterplay/      # the addon (GDScript)
+│  ├─ addons/afterplay/tools/capture_map.gd  # command-line map capture (PNG + zone rects) to a folder OUTSIDE the project
 │  └─ demo/                  # "Ember Hollow" demo level with 4 planted friction points
 └─ scripts/
    ├─ upload-build.ts        # pushes Godot web export to R2
+   ├─ upload-map.ts          # pushes capture_map.gd output to R2 maps/{playtestId}.png/.json
    ├─ check-findings.ts      # GET findings → Zod schema + 100% citation check against D1
    └─ seed-demo.ts           # seeds a demo playtest
 ```
@@ -53,18 +56,23 @@ pnpm install
 pnpm -F api dev                 # wrangler dev (local D1/R2 emulation; Workers AI is remote and spends real neurons)
 curl.exe http://127.0.0.1:8787/cdn-cgi/local/scheduled   # run the cron locally: wrangler dev never fires it by itself
 pnpm -F api test                # vitest with @cloudflare/vitest-pool-workers
+pnpm -F web test                # vitest over the dashboard's pure modules (web/src/lib/**/*.test.ts)
 pnpm -F api db:migrate:local    # wrangler d1 migrations apply afterplay --local
 pnpm -F api db:migrate:remote
 pnpm -F api deploy
-pnpm -F web dev                 # http://localhost:5173/p/<playtestId>, talks to the API at VITE_AFTERPLAY_API
+pnpm -F web dev                 # http://localhost:5173/p/<playtestId> (player), /d/<playtestId> (dashboard); API at VITE_AFTERPLAY_API
 pnpm -F web build               # web deploy (wrangler deploy to Workers) is set up on Day 7
 pnpm upload-build -- --playtest <id> --dir godot/export/web
+pnpm upload-map -- --playtest <id> --dir <capture folder>   # after capture_map.gd (see below)
 pnpm check-findings -- --playtest <id>   # needs $env:OWNER_TOKEN; add --api <url> --remote for a deployed Worker
 pnpm seed-demo
 pnpm typecheck && pnpm lint     # run before saying a task is done
 ```
 
 Godot: open `godot/` in Godot 4.8 (the project file is saved in 4.8 format). Export preset **"Web (no threads)"** goes to `godot/export/web/`. GDScript tests use GUT (`godot --headless -s addons/gut/gut_cmdln.gd`).
+
+Map capture (not headless: it renders). It writes nothing into the project and refuses an `--out` inside it:
+`Godot_v4.8-stable_win64_console.exe --path godot --script res://addons/afterplay/tools/capture_map.gd -- --afterplay-off --scene res://demo/level_2.tscn --out C:\dev\afterplay-maps\level_2 --hide Player`
 
 ## Environment notes (developer machine)
 
@@ -118,7 +126,8 @@ Godot: open `godot/` in Godot 4.8 (the project file is saved in 4.8 format). Exp
 - Every pipeline stage has unit tests with fixture sessions in `api/test/fixtures/` (including the 4 planted friction points).
 - Ingest tests: idempotent re-POST of the same event IDs, oversized batch rejection, bad token → 401.
 - `validate.ts` tests: fabricated citation is dropped; mismatched number, code or a content suggestion triggers the retry and then the template. Real 70B replies (v1 and v2) are fixtures in `api/test/fixtures/writeup/`.
-- Before marking a task done: `pnpm typecheck && pnpm lint && pnpm -F api test` all pass.
+- Dashboard: data shaping (headline, figures, pipeline strip, map layers, feed, replay) and token handling live in pure modules under `web/src/lib/dashboard/` with unit tests; components only draw. The dashboard writes nothing but decisions.
+- Before marking a task done: `pnpm typecheck && pnpm lint && pnpm -F api test && pnpm -F web test` all pass.
 
 ## Working style for agents
 
