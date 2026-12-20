@@ -1,6 +1,7 @@
 {
   "name": "afterplay",
   "private": true,
+  "type": "module",
   "description": "AI playtest analyst for indie game developers. Analyzes playtests; never creates game content.",
   "packageManager": "pnpm@12.5.1",
   "engines": {
@@ -9,7 +10,8 @@
   "scripts": {
     "typecheck": "pnpm -r --if-present typecheck",
     "lint": "oxlint --deny-warnings",
-    "upload-build": "node scripts/upload-build.ts"
+    "upload-build": "node scripts/upload-build.ts",
+    "check-findings": "node scripts/check-findings.ts"
   },
   "devDependencies": {
     "oxlint": "^1.98.0"

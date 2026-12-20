@@ -325,7 +325,7 @@ describe('synthesis stages 4-5 and the findings API', () => {
     expect(writer.run).toHaveBeenCalledTimes(6);
 
     const body = await getFindings(ctx);
-    expect(body.synthesis).toMatchObject({ jobId, status: 'done', stage: 'done' });
+    expect(body.synthesis).toEqual({ jobId, status: 'done', stage: 'done', nextRunAt: null });
     expect(body.findings.map((f) => [f.rank, f.findingKey, f.cluster.testersAffected])).toEqual([
       [0, 'zone:bridge', 4],
       [1, 'zone:far_ledge', 3],

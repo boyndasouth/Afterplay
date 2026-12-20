@@ -121,7 +121,14 @@ export async function listFindings(db: D1Database, playtestId: string): Promise<
     | undefined;
   return {
     playtestId,
-    synthesis: j ? { jobId: j.id, status: j.status, stage: j.stage, nextRunAt: j.next_run_at } : null,
+    synthesis: j
+      ? {
+          jobId: j.id,
+          status: j.status,
+          stage: j.stage,
+          nextRunAt: j.status === 'pending' || j.status === 'waiting_budget' ? j.next_run_at : null,
+        }
+      : null,
     findings: ((rows?.results ?? []) as FindingRow[]).map(toFinding),
   };
 }

@@ -6,10 +6,12 @@
  *   pnpm -F api exec wrangler dev scripts/probe-writeup.ts --port 8788
  *   curl.exe "http://localhost:8788/writeup?cluster=cl_<ULID>"
  *   curl.exe "http://localhost:8788/ping?model=@cf/meta/llama-3.1-8b-instruct-fp8-fast&json=1"
+ *   curl.exe "http://localhost:8788/v1/playtests/pt_<ULID>/findings"   # listFindings() WITHOUT auth, local only
  *
  * Every call spends real Workers AI neurons (the AI binding is remote under wrangler dev).
  */
 import { neuronsSpentToday, workersAIProvider, writeFinding } from '../src/ai';
+import { listFindings } from '../src/findings/routes';
 import { loadEvidence, type ClusterRow } from '../src/pipeline/evidence';
 import { PROMPT_VERSION, RESPONSE_JSON_SCHEMA, SYSTEM_PROMPT, userPrompt } from '../src/pipeline/prompts/writeup.v1';
 import type { AppEnv } from '../src/types';
@@ -66,6 +68,12 @@ async function handle(req: Request, env: AppEnv): Promise<Response> {
       return Response.json({ available: false, error: err instanceof Error ? `${err.name}: ${err.message}` : String(err) });
     }
   }
+  const findingsPath = /^\/v1\/playtests\/(pt_[0-9A-Z]{26})\/findings$/.exec(url.pathname);
+  if (findingsPath?.[1]) {
+    // The same read model as the real route, minus owner-token auth: for checking local data only.
+    return Response.json(await listFindings(env.DB, findingsPath[1]));
+  }
+
   if (url.pathname === '/missing') {
     // A model id that does not exist: shows the error Workers AI returns (no neurons are spent).
     try {

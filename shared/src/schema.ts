@@ -321,7 +321,7 @@ export const FindingsResponse = z.object({
       jobId: JobId,
       status: z.enum(SYNTHESIS_STATUSES),
       stage: z.string(),
-      /** Unix ms; when a 'waiting_budget' job resumes (next 00:00 UTC). */
+      /** Unix ms; when a 'pending' or 'waiting_budget' job runs next (budget waits resume at 00:00 UTC). Else null. */
       nextRunAt: z.number().int().nullable(),
     })
     .nullable(),
