@@ -11,7 +11,8 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "lint": "oxlint --deny-warnings",
     "upload-build": "node scripts/upload-build.ts",
-    "check-findings": "node scripts/check-findings.ts"
+    "check-findings": "node scripts/check-findings.ts",
+    "upload-map": "node scripts/upload-map.ts"
   },
   "devDependencies": {
     "oxlint": "^1.98.0"

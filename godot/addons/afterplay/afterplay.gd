@@ -27,6 +27,8 @@ const VERSION: String = "0.2.0"
 const CONFIG_PATH: String = "res://addons/afterplay/afterplay_config.tres"
 const MAX_FLUSH_LOOPS: int = 20
 const PLAYTEST_ID_PATTERN: String = "^pt_[0-9A-HJKMNP-TV-Z]{26}$"
+## User argument (after `--`) that turns telemetry off for this run, e.g. for tools/capture_map.gd.
+const OFF_FLAG: String = "--afterplay-off"
 
 const AfterplayConfig = preload("res://addons/afterplay/afterplay_config.gd")
 const Ulid = preload("res://addons/afterplay/afterplay_ulid.gd")
@@ -77,6 +79,10 @@ func _ready() -> void:
 	# Keep the clock and sampling running even if the game pauses the tree.
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	config = _load_config()
+	# Command-line tools (tools/capture_map.gd) run the level with telemetry off. In memory only.
+	if OS.get_cmdline_user_args().has(OFF_FLAG):
+		config = config.duplicate() as AfterplayConfig
+		config.enabled = false
 	_ulid = Ulid.new()
 	_idle = IdleDetector.new(config.idle_seconds, config.idle_speed_threshold)
 	_idle.idle_started.connect(_on_idle_started)
