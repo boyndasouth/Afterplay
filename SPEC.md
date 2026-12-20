@@ -112,7 +112,7 @@ This positioning answers the industry's AI skepticism directly, and it's the sto
 | Database | **Cloudflare D1** (SQLite at the edge) | New (SQLite is familiar) |
 | Blob storage | **Cloudflare R2** | New |
 | Async jobs | **Cloudflare Queues** (on the Free plan: 10,000 ops/day, 24h retention) + a cron Worker that re-enqueues pending jobs | New |
-| Speech-to-text | **Workers AI** `@cf/openai/whisper-large-v3-turbo` with VAD (46.63 neurons/audio min) | New |
+| Speech-to-text | **Workers AI** `@cf/openai/whisper-large-v3-turbo` with `vad_filter: true` (46.63 neurons/audio min). Picked on Day 4 over `@cf/openai/whisper` (41.14), which has no segments, mis-times the first word and invents text on silence. Turbo gave correct segment times and returned nothing on a silent chunk. Switch with `TRANSCRIBE_MODEL` in `api/src/config.ts` | New |
 | LLM | Workers AI `@cf/meta/llama-3.3-70b-instruct-fp8-fast`; budget fallback `@cf/meta/llama-3.1-8b-instruct-fp8-fast` (last resort: Gemini API free tier) | New provider |
 | Frontend | **SvelteKit 3** on Cloudflare Workers (`@sveltejs/adapter-cloudflare`, Workers Static Assets; Pages is no longer the adapter's target) | New (replaces React/Next) |
 | Analytics in browser | **DuckDB-WASM** + Parquet export | New |
@@ -296,14 +296,14 @@ Based on the Fieldnotes demo:
 | Model | Cost | Afterplay use |
 |---|---|---|
 | `@cf/openai/whisper` | 41.14 neurons / audio min | Fallback (word timestamps only; cleanup rules handle its invented text) |
-| `@cf/openai/whisper-large-v3-turbo` | 46.63 neurons / audio min | Default transcription (Day 4 side-by-side: real segment times, nothing invented on silence) |
+| `@cf/openai/whisper-large-v3-turbo` | 46.63 neurons / audio min | **Default transcription**, with `vad_filter: true`. Day 4 side-by-side on real chunks: correct segment start times with `no_speech_prob`, and no invented text on a silent chunk (v1 produced a 345-word loop). Billed on the full chunk length; VAD trimming doesn't lower the cost |
 | `@cf/meta/llama-3.3-70b-instruct-fp8-fast` | 26,668 in / 204,805 out per M tokens | Finding write-ups |
 | `@cf/meta/llama-3.1-8b-instruct-fp8-fast` | 4,119 in / 34,868 out per M tokens | Fallback when the budget is low |
 
 ### Daily math
 - **One finding write-up** (~2,000 input + ~400 output tokens): ~135 neurons on 70B, ~22 on 8B.
-- **Whisper ceiling**: 10,000 ÷ 41.14 ≈ **240 min of audio/day** if nothing else runs.
-- **Demo day** (10 sessions × 6 min audio = 60 min ≈ 2,470 neurons, plus 10 findings × 2 attempts on 70B ≈ 2,700): **~5,200 neurons, about half the daily allowance.**
+- **Whisper ceiling** (turbo): 10,000 ÷ 46.63 ≈ **214 min of audio/day** if nothing else runs; the 7,000 reserve stops it at ≈ **150 min**.
+- **Demo day** (10 sessions × 6 min audio = 60 min ≈ 2,800 neurons on turbo, plus 10 findings × 2 attempts on 70B ≈ 2,700): **~5,500 neurons, a little over half the daily allowance.**
 - **Queues**: one message per session end + one per synthesis run (ids only, never events). Even 300 sessions/day ≈ 900 ops. Never one message per event or audio chunk.
 
 ### Budget rules (enforced in code)
