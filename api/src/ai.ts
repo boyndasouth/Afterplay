@@ -19,6 +19,7 @@ import {
   LLM_MODEL,
   LLM_NEURONS_PER_M,
   NEURONS_PER_AUDIO_MIN,
+  TRANSCRIBE_INITIAL_PROMPT,
   TRANSCRIBE_MODEL,
   TRANSCRIBE_VAD_FILTER,
   WHISPER_STOP_NEURONS,
@@ -55,7 +56,13 @@ export type ProviderTranscript = {
   discardedTail?: string;
 };
 
-export type TranscribeRequest = { model: TranscribeModel; audio: Uint8Array; vadFilter: boolean };
+export type TranscribeRequest = {
+  model: TranscribeModel;
+  audio: Uint8Array;
+  vadFilter: boolean;
+  /** Spelling hint for game words (turbo only; v1 has no such input). */
+  initialPrompt: string | null;
+};
 
 export type GenerateRequest = {
   model: string;
@@ -230,7 +237,12 @@ export async function transcribe(db: D1Database, provider: AIProvider, opts: Tra
 
   let out: ProviderTranscript;
   try {
-    out = await provider.transcribe({ model, audio: opts.audio, vadFilter: TRANSCRIBE_VAD_FILTER });
+    out = await provider.transcribe({
+      model,
+      audio: opts.audio,
+      vadFilter: TRANSCRIBE_VAD_FILTER,
+      initialPrompt: model === WHISPER_TURBO_MODEL ? TRANSCRIBE_INITIAL_PROMPT : null,
+    });
   } catch (err) {
     throw classifyAIError(err, now());
   }
@@ -404,10 +416,14 @@ function toBase64(bytes: Uint8Array): string {
 export function workersAIProvider(ai: Ai): AIProvider {
   return {
     name: 'workers-ai',
-    async transcribe({ model, audio, vadFilter }) {
+    async transcribe({ model, audio, vadFilter, initialPrompt }) {
       const raw: unknown =
         model === WHISPER_TURBO_MODEL
-          ? await ai.run(WHISPER_TURBO_MODEL, { audio: toBase64(audio), vad_filter: vadFilter })
+          ? await ai.run(WHISPER_TURBO_MODEL, {
+              audio: toBase64(audio),
+              vad_filter: vadFilter,
+              ...(initialPrompt ? { initial_prompt: initialPrompt } : {}),
+            })
           : await ai.run('@cf/openai/whisper', { audio: Array.from(audio) });
       return parseWhisperOutput(model, raw);
     },

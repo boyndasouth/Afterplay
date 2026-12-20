@@ -129,14 +129,19 @@ describe('transcribe() budget guard', () => {
 });
 
 describe('Workers AI provider (fake binding)', () => {
-  it('sends turbo base64 audio with vad_filter and parses segments', async () => {
+  it('sends turbo base64 audio with vad_filter and initial_prompt and parses segments', async () => {
     const { binding, run } = fakeAiBinding(WHISPER_FIXTURES.speechTurbo);
     const out = await workersAIProvider(binding).transcribe({
       model: WHISPER_TURBO_MODEL,
       audio: new Uint8Array([0x1a, 0x45, 0xdf, 0xa3]),
       vadFilter: true,
+      initialPrompt: 'jump, bridge.',
     });
-    expect(run).toHaveBeenCalledWith(WHISPER_TURBO_MODEL, { audio: 'GkXfow==', vad_filter: true });
+    expect(run).toHaveBeenCalledWith(WHISPER_TURBO_MODEL, {
+      audio: 'GkXfow==',
+      vad_filter: true,
+      initial_prompt: 'jump, bridge.',
+    });
     expect(out.segments).toHaveLength(1);
     expect(out.neurons).toBeCloseTo(23.315, 3);
     expect(out.durationSec).toBe(30);
@@ -144,7 +149,12 @@ describe('Workers AI provider (fake binding)', () => {
 
   it('sends whisper v1 audio as a uint8 number array', async () => {
     const { binding, run } = fakeAiBinding(WHISPER_FIXTURES.speechV1);
-    await workersAIProvider(binding).transcribe({ model: WHISPER_MODEL, audio: new Uint8Array([1, 2]), vadFilter: true });
+    await workersAIProvider(binding).transcribe({
+      model: WHISPER_MODEL,
+      audio: new Uint8Array([1, 2]),
+      vadFilter: true,
+      initialPrompt: null,
+    });
     expect(run).toHaveBeenCalledWith(WHISPER_MODEL, { audio: [1, 2] });
   });
 });
@@ -189,6 +199,16 @@ describe('cleanup rules on real Whisper output', () => {
     ]);
     expect(kept.map((s) => s.text)).toEqual(['where do I go now']);
     expect(dropped.map((d) => d.reason)).toEqual(['no_speech', 'stock_phrase', 'stock_phrase', 'empty']);
+  });
+
+  it('drops an echo of the initial_prompt vocabulary, keeps speech that uses game words', () => {
+    const { kept, dropped } = cleanSegments([
+      seg('Jump, jumped, spikes, bridge, key.'),
+      seg('the bridge keeps moving'),
+      seg('jump jump'),
+    ]);
+    expect(kept.map((s) => s.text)).toEqual(['the bridge keeps moving', 'jump jump']);
+    expect(dropped.map((d) => d.reason)).toEqual(['prompt_echo']);
   });
 
   it('the segment-level rules alone also catch the v1 invented sign-off', () => {

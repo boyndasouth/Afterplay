@@ -11,12 +11,13 @@ import {
   REPEATED_PHRASE_MAX,
   SEGMENT_GAP_SEC,
   STOCK_PHRASES,
+  TRANSCRIBE_VOCABULARY,
   WORD_START_FALLBACK_SEC,
   ZERO_LENGTH_WORDS_MIN,
   ZERO_LENGTH_WORDS_SHARE,
 } from '../config';
 
-export type DropReason = 'empty' | 'no_speech' | 'compression' | 'zero_length_words' | 'repeated_phrase' | 'stock_phrase';
+export type DropReason = 'empty' | 'no_speech' | 'compression' | 'zero_length_words' | 'repeated_phrase' | 'stock_phrase' | 'prompt_echo';
 
 export type CleanupResult = {
   kept: TranscriptSegment[];
@@ -107,6 +108,8 @@ export function segmentsFromWords(words: TranscriptWord[]): TranscriptSegment[] 
   return segments;
 }
 
+const VOCABULARY = new Set(TRANSCRIBE_VOCABULARY.map((w) => w.toLowerCase()));
+
 export function dropReason(seg: TranscriptSegment): DropReason | null {
   const words = normalizeWords(seg.text);
   if (words.length === 0) return 'empty';
@@ -117,6 +120,8 @@ export function dropReason(seg: TranscriptSegment): DropReason | null {
   if (hasRepeatedPhrase(words)) return 'repeated_phrase';
   const flat = ` ${words.join(' ').replace(/'/g, '')} `;
   if (STOCK_PHRASES.some((p) => flat.includes(` ${p} `))) return 'stock_phrase';
+  // Whisper can echo its initial_prompt on silence: 3+ words, every one a vocabulary word.
+  if (words.length >= 3 && words.every((w) => VOCABULARY.has(w))) return 'prompt_echo';
   return null;
 }
 

@@ -7,7 +7,7 @@ import { env } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { EndSessionResponse, SynthesizeResponse } from '@afterplay/shared';
 import { nextUtcMidnight, utcDay } from '../src/ai';
-import { STALE_RUNNING_MS, WHISPER_TURBO_MODEL } from '../src/config';
+import { STALE_RUNNING_MS, TRANSCRIBE_INITIAL_PROMPT, WHISPER_TURBO_MODEL } from '../src/config';
 import { processJob } from '../src/queue/consumer';
 import { requeueDueJobs } from '../src/queue/cron';
 import type { JobDeps } from '../src/queue/jobs';
@@ -112,6 +112,7 @@ describe('per-session job', () => {
     expect(await processJob(env, jobId, deps(provider, at(t0 + SETTLED)))).toBe('done');
     expect(provider.calls).toHaveLength(2);
     expect(provider.calls[0]?.vadFilter).toBe(true);
+    expect(provider.calls[0]?.initialPrompt).toBe(TRANSCRIBE_INITIAL_PROMPT);
 
     const utts = await env.DB.prepare('SELECT * FROM utterances WHERE session_id = ?1').bind(sessionId).all();
     expect(utts.results).toHaveLength(1);

@@ -21,6 +21,12 @@ export type TranscribeModel = typeof WHISPER_MODEL | typeof WHISPER_TURBO_MODEL;
 export const TRANSCRIBE_MODEL: TranscribeModel = WHISPER_TURBO_MODEL;
 /** Turbo only: skip silence with voice activity detection before decoding. */
 export const TRANSCRIBE_VAD_FILTER = true;
+/**
+ * Turbo only: game words passed as Whisper's initial_prompt so think-aloud lines spell them
+ * right (Day 4 heard "the green meat also jumped up"). Keep it to words players actually say.
+ */
+export const TRANSCRIBE_VOCABULARY: readonly string[] = ['jump', 'jumped', 'spikes', 'bridge', 'key', 'gate', 'ledge', 'door'];
+export const TRANSCRIBE_INITIAL_PROMPT = `${TRANSCRIBE_VOCABULARY.join(', ')}.`;
 
 /** Neurons per audio minute. */
 export const NEURONS_PER_AUDIO_MIN: Record<TranscribeModel, number> = {
@@ -28,8 +34,15 @@ export const NEURONS_PER_AUDIO_MIN: Record<TranscribeModel, number> = {
   [WHISPER_TURBO_MODEL]: 46.63,
 };
 
-/** LLM write-up models (used from Day 5) and their neurons per million tokens. */
+/** LLM write-up models and their neurons per million tokens (pricing page, checked 2026-12-20). */
 export const LLM_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+/**
+ * Low-budget fallback. On 2026-12-20 it still answered (and accepted response_format), but its
+ * docs page was gone (404) and it was missing from the JSON mode list and `wrangler ai models`.
+ * If the model is removed, writeFinding() throws ModelUnavailableError and the write-up stage
+ * uses the stats template instead of failing the job. Replacement to price and test later:
+ * @cf/meta/llama-4-scout-17b-16e-instruct (in the catalog, supports JSON mode).
+ */
 export const LLM_FALLBACK_MODEL = '@cf/meta/llama-3.1-8b-instruct-fp8-fast';
 export const LLM_NEURONS_PER_M: Record<string, { input: number; output: number }> = {
   [LLM_MODEL]: { input: 26_668, output: 204_805 },
