@@ -49,16 +49,25 @@ export const LLM_NEURONS_PER_M: Record<string, { input: number; output: number }
   [LLM_FALLBACK_MODEL]: { input: 4_119, output: 34_868 },
 };
 
-/** Models that accept Workers AI JSON mode (response_format: json_schema), per the JSON mode docs. */
+/**
+ * Models sent Workers AI JSON mode (response_format: json_schema). The 70B is on the JSON mode
+ * docs list; the 8B fp8-fast is not, but accepted response_format on 2026-12-20. Stage 5
+ * validates the reply either way.
+ */
 export const LLM_JSON_MODE: Record<string, boolean> = {
   [LLM_MODEL]: true,
-  [LLM_FALLBACK_MODEL]: false,
+  [LLM_FALLBACK_MODEL]: true,
 };
 
 // --- Stage 4: write-up --------------------------------------------------------------------------
 
 /** Most clusters written up per synthesis run, highest impact first. */
 export const MAX_FINDINGS_PER_RUN = 10;
+/**
+ * Write-ups per queue invocation. Each is up to 2 LLM calls and ~4 D1 queries; the free plan
+ * allows 50 subrequests per invocation, and the job saves its cursor after every finding.
+ */
+export const WRITEUPS_PER_INVOCATION = 3;
 /** Evidence sent to the LLM for one cluster (SPEC §10: at most 8 utterances). */
 export const MAX_EVIDENCE_EVENTS = 24;
 export const MAX_EVIDENCE_QUOTES = 8;

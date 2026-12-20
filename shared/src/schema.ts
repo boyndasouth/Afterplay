@@ -233,6 +233,103 @@ export const FindingDraft = z.object({
 });
 export type FindingDraft = z.infer<typeof FindingDraft>;
 
+/** The designer's call on a finding (SPEC §2): Afterplay suggests, the designer decides. */
+export const DECISIONS = ['accepted', 'rejected', 'by_design'] as const;
+export const Decision = z.enum(DECISIONS);
+export type Decision = z.infer<typeof Decision>;
+
+/** PUT /v1/findings/:id/decision (owner token of the finding's playtest) */
+export const DecisionRequest = z.object({
+  decision: Decision,
+  note: z.string().trim().max(1000).optional(),
+});
+export type DecisionRequest = z.infer<typeof DecisionRequest>;
+
+export const FindingDecision = z.object({
+  decision: Decision,
+  note: z.string().nullable(),
+  /** Unix ms */
+  decidedAt: z.number().int(),
+  /** The evidence changed since the decision: testers_affected is not what it was then. */
+  stale: z.boolean(),
+});
+export type FindingDecision = z.infer<typeof FindingDecision>;
+
+export const DecisionResponse = z.object({
+  findingId: FindingId,
+  findingKey: z.string(),
+  decision: FindingDecision,
+});
+export type DecisionResponse = z.infer<typeof DecisionResponse>;
+
+export const SignalCounts = z.object({
+  idle: z.number().int().nonnegative(),
+  death: z.number().int().nonnegative(),
+  quit: z.number().int().nonnegative(),
+  backtrack: z.number().int().nonnegative(),
+});
+
+/** One finding as the API returns it: the validated write-up, its cluster's stats and any decision. */
+export const Finding = z.object({
+  id: FindingId,
+  playtestId: PlaytestId,
+  clusterId: ClusterId,
+  /** Stable across synthesis runs ('zone:<zone_id>' or 'hotspot:<x>,<y>'); decisions follow it. */
+  findingKey: z.string().min(1),
+  /** 0-based, highest impact first. */
+  rank: z.number().int().nonnegative(),
+  title: z.string(),
+  summary: z.string(),
+  possibleCause: z.string(),
+  askNext: z.string(),
+  severity: Severity,
+  /** Every id is an event or utterance in this finding's cluster (stage 5 drops any other). */
+  citations: z.array(CitationId).min(1),
+  cluster: z.object({
+    kind: z.enum(['zone', 'hotspot']),
+    zoneId: z.string().nullable(),
+    /** NodePath of the zone, shown as the "scene node" on the card. */
+    sceneNode: z.string().nullable(),
+    cx: z.number().nullable(),
+    cy: z.number().nullable(),
+    testersAffected: z.number().int().nonnegative(),
+    sessionsTotal: z.number().int().nonnegative(),
+    secondsLost: z.number().nonnegative(),
+    impact: z.number().nonnegative(),
+    signals: SignalCounts,
+  }),
+  /** The model last called for this finding (also when the template text was used). */
+  model: z.string(),
+  /** The prompt sent, e.g. 'writeup.v1'. */
+  promptVersion: z.string(),
+  /** true: validation failed twice (or the fallback model was gone), so the text is the stats template. */
+  usedTemplate: z.boolean(),
+  /** Unix ms */
+  createdAt: z.number().int(),
+  decision: FindingDecision.nullable(),
+});
+export type Finding = z.infer<typeof Finding>;
+
+export const SYNTHESIS_STATUSES = ['pending', 'running', 'waiting_budget', 'done', 'failed'] as const;
+
+/** GET /v1/playtests/:id/findings (owner token) */
+export const FindingsResponse = z.object({
+  playtestId: PlaytestId,
+  /** The latest synthesis job, for the dashboard's pipeline strip; null if none ran yet. */
+  synthesis: z
+    .object({
+      jobId: JobId,
+      status: z.enum(SYNTHESIS_STATUSES),
+      stage: z.string(),
+      /** Unix ms; when a 'waiting_budget' job resumes (next 00:00 UTC). */
+      nextRunAt: z.number().int().nullable(),
+    })
+    .nullable(),
+  /** The last finished run's findings, highest impact first. */
+  findings: z.array(Finding),
+});
+export type FindingsResponse = z.infer<typeof FindingsResponse>;
+
 // --- Queue (SPEC §13 rule 4) ---------------------------------------------------
 
 /** The only thing a queue message carries: a pointer to the durable row in `jobs`. */

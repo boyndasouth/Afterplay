@@ -42,3 +42,12 @@ export const RESPONSE_JSON_SCHEMA = {
 export function userPrompt(evidence: unknown): string {
   return JSON.stringify(evidence);
 }
+
+/** The one retry (stage 5): same evidence, plus why the first reply was rejected. */
+export function retryPrompt(evidence: unknown, reasons: readonly string[]): string {
+  return (
+    `${JSON.stringify(evidence)}\n\n` +
+    `Your previous reply was rejected:\n${reasons.map((r) => `- ${r}`).join('\n')}\n` +
+    'Write the JSON object again from the evidence above, following every rule.'
+  );
+}

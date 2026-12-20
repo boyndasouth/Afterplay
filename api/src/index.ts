@@ -1,12 +1,14 @@
 /**
- * Afterplay ingest Worker (SPEC §9): playtests, sessions, events, audio chunks, end (-> queue),
- * synthesis, the web build from R2, the job queue consumer (pipeline stages 1-3) and the cron.
+ * Afterplay API Worker (SPEC §9): playtests, sessions, events, audio chunks, end (-> queue),
+ * synthesis, findings and decisions, the web build from R2, the job queue consumer (pipeline
+ * stages 1-5) and the cron.
  * Never logs tokens, IP addresses or user agents.
  */
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { AUDIO_CHUNK_DURATION_HEADER, AUDIO_CHUNK_START_HEADER } from '@afterplay/shared';
 import { HTTPException } from 'hono/http-exception';
+import { findings } from './findings/routes';
 import { playtests } from './ingest/playtests';
 import { sessions } from './ingest/sessions';
 import { play } from './play/serve';
@@ -30,6 +32,7 @@ app.use(
 );
 app.route('/v1/playtests', playtests);
 app.route('/v1/sessions', sessions);
+app.route('/v1/findings', findings);
 app.route('/play', play);
 
 app.notFound((c) => c.json({ error: 'not_found' }, 404));

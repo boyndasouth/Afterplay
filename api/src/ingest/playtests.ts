@@ -3,6 +3,7 @@ import { zValidator } from '@hono/zod-validator';
 import { CreatePlaytestRequest, type CreatePlaytestResponse, type SynthesizeResponse } from '@afterplay/shared';
 import { adminAuth, ownerAuth } from '../auth';
 import { enqueueJob } from '../queue/jobs';
+import { listFindings } from '../findings/routes';
 import { newId, newToken, sha256Hex } from '../ids';
 import { invalidBody } from '../validation';
 import type { AppBindings } from '../types';
@@ -67,3 +68,6 @@ playtests.post('/:id/synthesize', ownerAuth, async (c) => {
   };
   return c.json(res, 202);
 });
+
+/** GET /v1/playtests/:id/findings (owner token): published findings with decisions (FindingsResponse). */
+playtests.get('/:id/findings', ownerAuth, async (c) => c.json(await listFindings(c.env.DB, c.req.param('id')), 200));

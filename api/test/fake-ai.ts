@@ -3,11 +3,65 @@
  * vitest.config.ts); they use these instead and replay real Whisper output from fixtures.
  */
 import { vi } from 'vitest';
-import { parseWhisperOutput, type AIProvider, type ProviderTranscript, type TranscribeRequest } from '../src/ai';
+import { parseWhisperOutput, workersAIProvider, type AIProvider, type ProviderTranscript, type TranscribeRequest } from '../src/ai';
+import type { WriteupEvidence } from '../src/pipeline/evidence';
+import realWriteup from './fixtures/writeup/bridge.llama-3.3-70b.json';
 import speechTurbo from './fixtures/whisper/speech-chunk.turbo.json';
 import silentTurbo from './fixtures/whisper/silent-chunk.turbo.json';
 import speechV1 from './fixtures/whisper/speech-chunk.whisper.json';
 import silentV1 from './fixtures/whisper/silent-chunk.whisper.json';
+
+/**
+ * The first real 70B write-up (2026-12-20, Day 4 bridge cluster): the evidence it was given, the
+ * reply text verbatim and its token usage.
+ */
+export const WRITEUP_FIXTURE = realWriteup as unknown as {
+  model: string;
+  evidence: WriteupEvidence;
+  text: string;
+  usage: { promptTokens: number; completionTokens: number };
+};
+
+/** A raw Workers AI text-generation response as the binding returns it. */
+export function llmReply(body: unknown, usage = { prompt_tokens: 1038, completion_tokens: 153 }) {
+  return { response: typeof body === 'string' ? body : JSON.stringify(body), usage };
+}
+
+/** The recorded real reply, as the binding returned it (response text + usage). */
+export function realWriteupReply() {
+  return llmReply(WRITEUP_FIXTURE.text, {
+    prompt_tokens: WRITEUP_FIXTURE.usage.promptTokens,
+    completion_tokens: WRITEUP_FIXTURE.usage.completionTokens,
+  });
+}
+
+/** The evidence JSON in a write-up request (the user message; a retry appends text after it). */
+export function evidenceOf(inputs: unknown): WriteupEvidence {
+  const messages = (inputs as { messages: { role: string; content: string }[] }).messages;
+  const user = messages.find((m) => m.role === 'user')?.content ?? '';
+  return JSON.parse(user.split('\n\n')[0] ?? '') as WriteupEvidence;
+}
+
+/**
+ * A fake binding whose LLM writes a valid finding from whatever evidence it is sent (correct
+ * numbers, real citations), wrapped in the real Workers AI provider.
+ */
+export function echoWriter() {
+  const run = vi.fn<(model: string, inputs: unknown) => Promise<unknown>>(async (_model, inputs) => {
+    const ev = evidenceOf(inputs);
+    const c = ev.cluster;
+    return llmReply({
+      title: `Friction in ${c.zone_id ?? 'an unlabeled spot'}`,
+      summary: `${c.testers_affected} of ${c.sessions_total} testers lost ${c.seconds_lost} seconds here.`,
+      possible_cause: 'Possibly the way forward is not visible from here.',
+      ask_next: 'What were you looking for at this point?',
+      severity: 'medium',
+      citations: [ev.events[0]?.id, ev.quotes[0]?.id].filter(Boolean),
+    });
+  });
+  const binding = { run } as unknown as Ai;
+  return { binding, run, provider: workersAIProvider(binding) };
+}
 
 /** Raw Workers AI responses recorded on 2026-12-19 from real think-aloud chunks. */
 export const WHISPER_FIXTURES = { speechTurbo, silentTurbo, speechV1, silentV1 } as const;

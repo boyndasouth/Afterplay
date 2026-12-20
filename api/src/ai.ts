@@ -123,6 +123,16 @@ export class AudioDecodeError extends Error {
   }
 }
 
+/** The model id is not (or no longer) in the Workers AI catalog: "5007: No such model … or task". */
+export class ModelUnavailableError extends Error {
+  /** The model that was called, when known (writeFinding sets it). */
+  model: string | null = null;
+  constructor(message: string) {
+    super(message);
+    this.name = 'ModelUnavailableError';
+  }
+}
+
 /** Maps a provider error to ours. Workers AI errors read like "3040: Capacity temporarily exceeded". */
 export function classifyAIError(err: unknown, now: number): Error {
   const message = err instanceof Error ? err.message : String(err);
@@ -131,6 +141,7 @@ export function classifyAIError(err: unknown, now: number): Error {
     return new BudgetExceededError(nextUtcMidnight(now), Number.NaN, HARD_STOP_NEURONS);
   }
   if (/\b3030\b|failed to decode audio/i.test(message)) return new AudioDecodeError(message);
+  if (/\b5007\b|no such model/i.test(message)) return new ModelUnavailableError(message);
   if (/\b3040\b|capacity|temporar|timed? ?out|network|connection|\b5\d\d\b/i.test(message)) {
     return new TransientAIError(message);
   }
@@ -300,8 +311,8 @@ export class JsonModeError extends Error {
 /**
  * Stage 4 entry point: pick the model for today's spend (70B, or the fallback above 8,500),
  * budget check (nothing above 9,500) → provider call → record spend. Throws BudgetExceededError
- * (no call made), TransientAIError (retry later), JsonModeError (counts as invalid output) or the
- * provider's error.
+ * (no call made), TransientAIError (retry later), JsonModeError (counts as invalid output),
+ * ModelUnavailableError (model removed from the catalog) or the provider's error.
  */
 export async function writeFinding(db: D1Database, provider: AIProvider, opts: WriteFindingOptions): Promise<WriteFindingResult> {
   const now = opts.now ?? Date.now;
@@ -331,7 +342,9 @@ export async function writeFinding(db: D1Database, provider: AIProvider, opts: W
       await recordUsage(db, now(), model, llmCost(model, promptEstimate, 0));
       throw new JsonModeError(message);
     }
-    throw classifyAIError(err, now());
+    const mapped = classifyAIError(err, now());
+    if (mapped instanceof ModelUnavailableError) mapped.model = model;
+    throw mapped;
   }
   const neurons = out.usage ? llmCost(model, out.usage.promptTokens, out.usage.completionTokens) : estimate;
   await recordUsage(db, now(), model, neurons);

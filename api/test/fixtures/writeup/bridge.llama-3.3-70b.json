@@ -1,108 +1,108 @@
-﻿{
-    "_note":  "Real Workers AI write-up, recorded 2026-12-20 UTC via scripts/probe-writeup.ts on the Day 4 bridge cluster (pt_01MA8F3QKWG1F79M6FZ2TACAXR). \"text\" is the model reply verbatim; \"usage\" its token counts.",
-    "prompt_version":  "writeup.v1",
-    "model":  "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-    "cluster_id":  "cl_01MA8FAXFQB9RQPDQFST1NJ4J1",
-    "evidence":  {
-                     "cluster":  {
-                                     "kind":  "zone",
-                                     "zone_id":  "bridge",
-                                     "scene_node":  "Level2/Zones/Bridge",
-                                     "testers_affected":  1,
-                                     "sessions_total":  1,
-                                     "seconds_lost":  80,
-                                     "signals":  {
-                                                     "idle":  0,
-                                                     "death":  10,
-                                                     "quit":  0,
-                                                     "backtrack":  0
-                                                 }
-                                 },
-                     "events":  [
-                                    {
-                                        "id":  "evt_01MA8F72YVXX8PQ34ZZT1TNMAZ",
-                                        "tester":  "T1",
-                                        "type":  "death",
-                                        "t":  34.4,
-                                        "cause":  "fell"
-                                    },
-                                    {
-                                        "id":  "evt_01MA8F78RKDYP402SRSS1FMRFN",
-                                        "tester":  "T1",
-                                        "type":  "death",
-                                        "t":  40.4,
-                                        "cause":  "fell"
-                                    },
-                                    {
-                                        "id":  "evt_01MA8F896NEAERAMT5DJX9TRTN",
-                                        "tester":  "T1",
-                                        "type":  "death",
-                                        "t":  73.6,
-                                        "cause":  "fell"
-                                    },
-                                    {
-                                        "id":  "evt_01MA8F8FRARBE3A74TG52XJD2D",
-                                        "tester":  "T1",
-                                        "type":  "death",
-                                        "t":  80.3,
-                                        "cause":  "fell"
-                                    },
-                                    {
-                                        "id":  "evt_01MA8F8MZWV0H3GAM98TVJD2PY",
-                                        "tester":  "T1",
-                                        "type":  "death",
-                                        "t":  85.7,
-                                        "cause":  "fell"
-                                    },
-                                    {
-                                        "id":  "evt_01MA8F8TPHNXKYMNN7471XQ746",
-                                        "tester":  "T1",
-                                        "type":  "death",
-                                        "t":  91.5,
-                                        "cause":  "fell"
-                                    },
-                                    {
-                                        "id":  "evt_01MA8F8ZY2DAFTS43R4ZJSDRRF",
-                                        "tester":  "T1",
-                                        "type":  "death",
-                                        "t":  96.9,
-                                        "cause":  "fell"
-                                    },
-                                    {
-                                        "id":  "evt_01MA8F95EECAQ2BH2PZK26YJNH",
-                                        "tester":  "T1",
-                                        "type":  "death",
-                                        "t":  102.5,
-                                        "cause":  "fell"
-                                    },
-                                    {
-                                        "id":  "evt_01MA8F971Y1BYE8D2M3M2TCZ52",
-                                        "tester":  "T1",
-                                        "type":  "death",
-                                        "t":  104.2,
-                                        "cause":  "fell"
-                                    },
-                                    {
-                                        "id":  "evt_01MA8F98SMYHW56D77NVJF8SR9",
-                                        "tester":  "T1",
-                                        "type":  "death",
-                                        "t":  105.9,
-                                        "cause":  "fell"
-                                    }
-                                ],
-                     "quotes":  [
-                                    {
-                                        "id":  "utt_01MA8FAQ5SRT7QPAFZRECTBQDZ",
-                                        "tester":  "T1",
-                                        "t":  34,
-                                        "text":  "Oops, the green meat also jumped up, increased the jumping power."
-                                    }
-                                ]
-                 },
-    "text":  "{\"title\":\"Falls on bridge\",\"summary\":\"The bridge zone affected 1 tester out of 1 sessions, with 10 death signals and 80 seconds lost. \",\"possible_cause\":\"One possible cause is that the jumping mechanics were not intuitive, as evidenced by T1\u0027s comment about the jumping power. Possibly the tester struggled with judging the jump distance or power, leading to repeated falls. \",\"ask_next\":\"What do you think would help you judge the jump distance more accurately in this zone?\",\"severity\":\"high\",\"citations\":[\"evt_01MA8F72YVXX8PQ34ZZT1TNMAZ\",\"utt_01MA8FAQ5SRT7QPAFZRECTBQDZ\"]}",
-    "usage":  {
-                  "promptTokens":  1038,
-                  "completionTokens":  153
-              },
-    "neurons":  59.016549
+{
+  "_note": "Real Workers AI write-up, recorded 2026-12-20 UTC via scripts/probe-writeup.ts on the Day 4 bridge cluster (pt_01MA8F3QKWG1F79M6FZ2TACAXR). \"text\" is the model reply verbatim; \"usage\" its token counts.",
+  "prompt_version": "writeup.v1",
+  "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+  "cluster_id": "cl_01MA8FAXFQB9RQPDQFST1NJ4J1",
+  "evidence": {
+    "cluster": {
+      "kind": "zone",
+      "zone_id": "bridge",
+      "scene_node": "Level2/Zones/Bridge",
+      "testers_affected": 1,
+      "sessions_total": 1,
+      "seconds_lost": 80,
+      "signals": {
+        "idle": 0,
+        "death": 10,
+        "quit": 0,
+        "backtrack": 0
+      }
+    },
+    "events": [
+      {
+        "id": "evt_01MA8F72YVXX8PQ34ZZT1TNMAZ",
+        "tester": "T1",
+        "type": "death",
+        "t": 34.4,
+        "cause": "fell"
+      },
+      {
+        "id": "evt_01MA8F78RKDYP402SRSS1FMRFN",
+        "tester": "T1",
+        "type": "death",
+        "t": 40.4,
+        "cause": "fell"
+      },
+      {
+        "id": "evt_01MA8F896NEAERAMT5DJX9TRTN",
+        "tester": "T1",
+        "type": "death",
+        "t": 73.6,
+        "cause": "fell"
+      },
+      {
+        "id": "evt_01MA8F8FRARBE3A74TG52XJD2D",
+        "tester": "T1",
+        "type": "death",
+        "t": 80.3,
+        "cause": "fell"
+      },
+      {
+        "id": "evt_01MA8F8MZWV0H3GAM98TVJD2PY",
+        "tester": "T1",
+        "type": "death",
+        "t": 85.7,
+        "cause": "fell"
+      },
+      {
+        "id": "evt_01MA8F8TPHNXKYMNN7471XQ746",
+        "tester": "T1",
+        "type": "death",
+        "t": 91.5,
+        "cause": "fell"
+      },
+      {
+        "id": "evt_01MA8F8ZY2DAFTS43R4ZJSDRRF",
+        "tester": "T1",
+        "type": "death",
+        "t": 96.9,
+        "cause": "fell"
+      },
+      {
+        "id": "evt_01MA8F95EECAQ2BH2PZK26YJNH",
+        "tester": "T1",
+        "type": "death",
+        "t": 102.5,
+        "cause": "fell"
+      },
+      {
+        "id": "evt_01MA8F971Y1BYE8D2M3M2TCZ52",
+        "tester": "T1",
+        "type": "death",
+        "t": 104.2,
+        "cause": "fell"
+      },
+      {
+        "id": "evt_01MA8F98SMYHW56D77NVJF8SR9",
+        "tester": "T1",
+        "type": "death",
+        "t": 105.9,
+        "cause": "fell"
+      }
+    ],
+    "quotes": [
+      {
+        "id": "utt_01MA8FAQ5SRT7QPAFZRECTBQDZ",
+        "tester": "T1",
+        "t": 34,
+        "text": "Oops, the green meat also jumped up, increased the jumping power."
+      }
+    ]
+  },
+  "text": "{\"title\":\"Falls on bridge\",\"summary\":\"The bridge zone affected 1 tester out of 1 sessions, with 10 death signals and 80 seconds lost. \",\"possible_cause\":\"One possible cause is that the jumping mechanics were not intuitive, as evidenced by T1's comment about the jumping power. Possibly the tester struggled with judging the jump distance or power, leading to repeated falls. \",\"ask_next\":\"What do you think would help you judge the jump distance more accurately in this zone?\",\"severity\":\"high\",\"citations\":[\"evt_01MA8F72YVXX8PQ34ZZT1TNMAZ\",\"utt_01MA8FAQ5SRT7QPAFZRECTBQDZ\"]}",
+  "usage": {
+    "promptTokens": 1038,
+    "completionTokens": 153
+  },
+  "neurons": 59.016549
 }

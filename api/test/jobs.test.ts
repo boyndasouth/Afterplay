@@ -11,10 +11,9 @@ import { STALE_RUNNING_MS, TRANSCRIBE_INITIAL_PROMPT, WHISPER_TURBO_MODEL } from
 import { processJob } from '../src/queue/consumer';
 import { requeueDueJobs } from '../src/queue/cron';
 import type { JobDeps } from '../src/queue/jobs';
-import type { EventRow } from '../src/pipeline/signals';
-import { WHISPER_FIXTURES, fakeProvider } from './fake-ai';
-import { SESSIONS, buildEmberHollow } from './fixtures/ember-hollow';
+import { WHISPER_FIXTURES, echoWriter, fakeProvider } from './fake-ai';
 import { api, createPlaytest, createSession, fakeWebm, fixtureId, postJson, putAudio } from './helpers';
+import { insertEvents, seedEmberHollow } from './seed';
 
 const SENT = { metadata: { metrics: { backlogCount: 0, backlogBytes: 0 } } } as QueueSendResponse;
 const SETTLED = 21_000; // just past AUDIO_SETTLE_MS
@@ -64,18 +63,6 @@ async function endedSession(consent: boolean, chunks: { index?: number; start: n
   const { jobId } = EndSessionResponse.parse(await end.json());
   send.mockClear();
   return { playtestId, ownerToken, sessionId: s.sessionId, token: s.uploadToken, jobId };
-}
-
-async function insertEvents(events: EventRow[]) {
-  await env.DB.prepare(
-    `INSERT INTO events (id, session_id, t, type, x, y, zone_id, data)
-     SELECT json_extract(j.value, '$.id'), json_extract(j.value, '$.session_id'), json_extract(j.value, '$.t'),
-            json_extract(j.value, '$.type'), json_extract(j.value, '$.x'), json_extract(j.value, '$.y'),
-            json_extract(j.value, '$.zone_id'), json_extract(j.value, '$.data')
-     FROM json_each(?1) AS j`,
-  )
-    .bind(JSON.stringify(events))
-    .run();
 }
 
 describe('per-session job', () => {
@@ -345,23 +332,7 @@ describe('POST /v1/playtests/:id/synthesize', () => {
 
   it('clusters the processed sessions into ranked rows, and re-running replaces them', async () => {
     const { playtestId, ownerToken } = await createPlaytest();
-    const fx = buildEmberHollow();
-    const labels = ['T1', 'T2', 'T3', 'T4'] as const;
-    for (const label of labels) {
-      await env.DB.prepare(
-        `INSERT INTO sessions (id, playtest_id, tester_label, consent_audio, started_at, status) VALUES (?1, ?2, ?3, 1, 0, 'processed')`,
-      )
-        .bind(SESSIONS[label], playtestId, label)
-        .run();
-    }
-    await insertEvents(fx.all.flatMap((s) => s.events));
-    const quote = fixtureId('evt', 80_001).replace('evt_', 'utt_');
-    await env.DB.prepare(
-      `INSERT INTO utterances (id, session_id, t_start, t_end, text, audio_key, friction_event_id, zone_id)
-       VALUES (?1, ?2, 110, 112, 'where is the key', 'k', ?3, 'locked_gate')`,
-    )
-      .bind(quote, SESSIONS.T2, fx.t2.ids.get('t2_gate_idle_start'))
-      .run();
+    const { fx, quote } = await seedEmberHollow(playtestId);
     // An ended-but-unprocessed session with deaths: must not be counted.
     const pending = await createSession(playtestId);
     await insertEvents([
@@ -380,7 +351,9 @@ describe('POST /v1/playtests/:id/synthesize', () => {
     expect(again).toMatchObject({ jobId: body.jobId, enqueued: false });
     expect(send).toHaveBeenCalledTimes(1);
 
-    expect(await processJob(env, body.jobId, deps(fakeProvider(new Error('no AI in synthesis')), Date.now))).toBe('done');
+    // Stage 3 is deterministic; stages 4-5 write 6 findings, 3 per invocation (WRITEUPS_PER_INVOCATION).
+    expect(await processJob(env, body.jobId, deps(echoWriter().provider, Date.now))).toBe('continue');
+    expect(await processJob(env, body.jobId, deps(echoWriter().provider, Date.now))).toBe('done');
     expect(await job(body.jobId)).toMatchObject({ kind: 'synthesis', status: 'done', stage: 'done' });
 
     const rows = async () =>
@@ -409,7 +382,8 @@ describe('POST /v1/playtests/:id/synthesize', () => {
     const rerun = SynthesizeResponse.parse(await (await postJson(`/v1/playtests/${playtestId}/synthesize`, {}, ownerToken)).json());
     expect(rerun.jobId).not.toBe(body.jobId);
     expect(rerun.enqueued).toBe(true);
-    expect(await processJob(env, rerun.jobId, deps(fakeProvider(), Date.now))).toBe('done');
+    expect(await processJob(env, rerun.jobId, deps(echoWriter().provider, Date.now))).toBe('continue');
+    expect(await processJob(env, rerun.jobId, deps(echoWriter().provider, Date.now))).toBe('done');
     const second = await rows();
     expect(second).toHaveLength(6);
     expect(second.map((r) => r.impact)).toEqual(first.map((r) => r.impact));

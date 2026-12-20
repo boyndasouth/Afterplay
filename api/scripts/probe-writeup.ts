@@ -66,7 +66,16 @@ async function handle(req: Request, env: AppEnv): Promise<Response> {
       return Response.json({ available: false, error: err instanceof Error ? `${err.name}: ${err.message}` : String(err) });
     }
   }
-  return Response.json({ error: 'use /writeup?cluster= or /ping?model=' }, { status: 404 });
+  if (url.pathname === '/missing') {
+    // A model id that does not exist: shows the error Workers AI returns (no neurons are spent).
+    try {
+      await provider.generate({ model: '@cf/meta/llama-0-0b-does-not-exist', system: 'x', user: 'x', jsonSchema: null, maxTokens: 4, temperature: 0 });
+      return Response.json({ error: 'unexpectedly succeeded' });
+    } catch (err) {
+      return Response.json({ name: err instanceof Error ? err.name : typeof err, message: err instanceof Error ? err.message : String(err) });
+    }
+  }
+  return Response.json({ error: 'use /writeup?cluster=, /ping?model= or /missing' }, { status: 404 });
 }
 
 export default {
