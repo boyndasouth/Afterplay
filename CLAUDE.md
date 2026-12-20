@@ -22,11 +22,14 @@ afterplay/
 │  ├─ src/index.ts           # routes
 │  ├─ src/ingest/            # sessions, events, audio
 │  ├─ src/play/              # serves Godot builds from R2 at /play/:playtestId/ + host bridge
-│  ├─ src/queue/             # queue producer (enqueueJob) and consumer
-│  ├─ src/pipeline/          # transcribe, align, cluster, writeup, validate
+│  ├─ src/queue/             # queue producer (enqueueJob), consumer and cron
+│  ├─ src/pipeline/          # session job (transcribe, align), synthesis job (cluster, writeup), validate, templates
+│  ├─ src/pipeline/prompts/  # versioned LLM prompts (writeup.v1.ts exports PROMPT_VERSION)
+│  ├─ src/findings/          # GET findings read model + PUT decision route
 │  ├─ src/ai.ts              # ONLY place that calls Workers AI / Gemini
 │  ├─ src/config.ts          # tunable constants (idle threshold, death penalty, DBSCAN eps)
 │  ├─ migrations/            # D1 SQL migrations (0001_init.sql, …)
+│  ├─ scripts/probe-writeup.ts  # dev-only Worker: one real write-up on a local cluster (spends neurons)
 │  ├─ test/
 │  └─ wrangler.toml
 ├─ web/                      # SvelteKit 3 on Cloudflare Workers (adapter-cloudflare): player page + dashboard
@@ -39,6 +42,7 @@ afterplay/
 │  └─ demo/                  # "Ember Hollow" demo level with 4 planted friction points
 └─ scripts/
    ├─ upload-build.ts        # pushes Godot web export to R2
+   ├─ check-findings.ts      # GET findings → Zod schema + 100% citation check against D1
    └─ seed-demo.ts           # seeds a demo playtest
 ```
 
@@ -46,7 +50,8 @@ afterplay/
 
 ```bash
 pnpm install
-pnpm -F api dev                 # wrangler dev (local D1/R2 emulation)
+pnpm -F api dev                 # wrangler dev (local D1/R2 emulation; Workers AI is remote and spends real neurons)
+curl.exe http://127.0.0.1:8787/cdn-cgi/local/scheduled   # run the cron locally: wrangler dev never fires it by itself
 pnpm -F api test                # vitest with @cloudflare/vitest-pool-workers
 pnpm -F api db:migrate:local    # wrangler d1 migrations apply afterplay --local
 pnpm -F api db:migrate:remote
@@ -54,6 +59,7 @@ pnpm -F api deploy
 pnpm -F web dev                 # http://localhost:5173/p/<playtestId>, talks to the API at VITE_AFTERPLAY_API
 pnpm -F web build               # web deploy (wrangler deploy to Workers) is set up on Day 7
 pnpm upload-build -- --playtest <id> --dir godot/export/web
+pnpm check-findings -- --playtest <id>   # needs $env:OWNER_TOKEN; add --api <url> --remote for a deployed Worker
 pnpm seed-demo
 pnpm typecheck && pnpm lint     # run before saying a task is done
 ```
@@ -84,19 +90,21 @@ Godot: open `godot/` in Godot 4.8 (the project file is saved in 4.8 format). Exp
 ## AI pipeline rules (important)
 
 1. **Clustering is deterministic.** Stages 1–3 (transcribe → align → cluster) involve no LLM reasoning. The LLM only *writes up* clusters.
-2. **Structured evidence in, JSON out.** `writeFinding()` gets cluster stats + ≤ 8 utterances + event IDs, and returns JSON matching `FindingDraft` in `shared/schema.ts`.
+2. **Structured evidence in, JSON out.** `writeFinding()` gets cluster stats + ≤ 8 utterances + event IDs (built by `pipeline/evidence.ts`; tester labels only, no positions or session ids), and returns text that must parse as `FindingDraft` in `shared/schema.ts`. The 70B gets JSON mode (`response_format: json_schema`).
 3. **Every claim is cited.** `citations` must reference ids from that cluster's evidence.
-4. **Validate, then trust.** `pipeline/validate.ts` drops unknown citations and checks the numbers in `summary` against cluster stats. On failure: retry once, then use the template in `pipeline/templates.ts`.
+4. **Validate, then trust.** `pipeline/validate.ts` drops citations that are not in the cluster's evidence, checks every number in `title` and `summary` against the cluster stats, and rejects code, telling the designer what to change or make, causes stated as fact, and gendered references. On failure: retry once with the reasons, then use the stats template in `pipeline/templates.ts`. Each finding stores `model`, `prompt_version`, `used_template`, `dropped_citations` and `rejected_reasons`.
 5. **Hypotheses, not orders.** Prompts phrase causes as "possible cause" and never suggest code or content changes.
-6. Prompts live in `api/src/pipeline/prompts/` as versioned files (`writeup.v1.md`). Save the prompt version and model on each finding.
+6. Prompts live in `api/src/pipeline/prompts/` as versioned TypeScript modules (`writeup.v1.ts`, exporting `PROMPT_VERSION`; `.ts` so the Worker bundle and vitest load them without custom rules). A changed prompt is a new file with a new version. Save the prompt version and model on each finding.
+7. **Decisions survive re-runs.** Synthesis replaces clusters and findings, so decisions live in `finding_decisions` keyed by `(playtest_id, finding_key)`: `zone:<zone_id>`, or `hotspot:<x>,<y>` reused by a later hotspot within `DBSCAN_EPS_PX` (`pipeline/finding-keys.ts`). A run's findings stay hidden until its last write-up, then one batch swaps out the old set. A decision is `stale` when the finding's `testers_affected` differs from when it was made.
 
 ## Free-tier budget rules (see SPEC.md §13)
 
 - Workers AI free allowance: **10,000 neurons/day, resets 00:00 UTC**. Over the limit, calls throw. They are not queued.
-- Models: `@cf/openai/whisper-large-v3-turbo` with `vad_filter` (transcription; picked over `@cf/openai/whisper` on Day 4 because v1 has no segments, mis-times the first word and invents text on silence; switch back with `TRANSCRIBE_MODEL` in config.ts), `@cf/meta/llama-3.3-70b-instruct-fp8-fast` (write-ups), `@cf/meta/llama-3.1-8b-instruct-fp8-fast` (low-budget fallback). Neuron costs per model are constants in `api/src/config.ts`.
+- Models: `@cf/openai/whisper-large-v3-turbo` with `vad_filter` and the game words in `TRANSCRIBE_VOCABULARY` as `initial_prompt` (transcription; picked over `@cf/openai/whisper` on Day 4 because v1 has no segments, mis-times the first word and invents text on silence; switch back with `TRANSCRIBE_MODEL` in config.ts), `@cf/meta/llama-3.3-70b-instruct-fp8-fast` (write-ups, ~56–59 neurons each on real clusters), `@cf/meta/llama-3.1-8b-instruct-fp8-fast` (low-budget fallback). Neuron costs per model are constants in `api/src/config.ts`.
+- The 8B fallback still answered on 2026-12-20 but has no docs page and is missing from the JSON-mode list and `wrangler ai models`. If it is removed (`5007: No such model`), write-ups use the template instead of failing the job. Replacement to price and test: `@cf/meta/llama-4-scout-17b-16e-instruct`.
 - `ai.ts` must check `ai_usage` before every call and record spend after it. Thresholds: Whisper stops at 7,000/day; switch to 8B at 8,500; above 9,500, set the job to `waiting_budget` until the next UTC midnight.
 - Queues free plan: **10,000 ops/day, 24h message retention**. Queue messages carry only a job id (<1 KB). Durable state is in the D1 `jobs` table, and a cron trigger re-enqueues due jobs. Never enqueue per event or per audio chunk.
-- Tests must cover: the budget guard switching models, `waiting_budget` scheduling, and a job surviving a dropped or expired queue message.
+- Tests must cover: the budget guard switching models, `waiting_budget` scheduling (a synthesis job resumes at its write-up cursor), and a job surviving a dropped or expired queue message.
 
 ## Privacy rules
 
@@ -109,7 +117,7 @@ Godot: open `godot/` in Godot 4.8 (the project file is saved in 4.8 format). Exp
 
 - Every pipeline stage has unit tests with fixture sessions in `api/test/fixtures/` (including the 4 planted friction points).
 - Ingest tests: idempotent re-POST of the same event IDs, oversized batch rejection, bad token → 401.
-- `validate.ts` tests: fabricated citation is dropped; mismatched number triggers fallback.
+- `validate.ts` tests: fabricated citation is dropped; mismatched number, code or a content suggestion triggers the retry and then the template. The real 70B reply is a fixture in `api/test/fixtures/writeup/`.
 - Before marking a task done: `pnpm typecheck && pnpm lint && pnpm -F api test` all pass.
 
 ## Working style for agents

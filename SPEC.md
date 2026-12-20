@@ -193,8 +193,11 @@ CREATE TABLE clusters (id TEXT PRIMARY KEY, playtest_id TEXT, kind TEXT, zone_id
 CREATE TABLE findings (id TEXT PRIMARY KEY, playtest_id TEXT, cluster_id TEXT,
   title TEXT, summary TEXT, possible_cause TEXT, ask_next TEXT, severity TEXT,
   citations TEXT /* JSON: event + utterance ids */, model TEXT, created_at INTEGER);
-CREATE TABLE decisions (finding_id TEXT PRIMARY KEY, decision TEXT
-  CHECK (decision IN ('accept','reject','by_design')), note TEXT, decided_at INTEGER);
+-- Decisions survive synthesis re-runs: keyed by a stable finding_key ('zone:<zone_id>' or
+-- 'hotspot:<x>,<y>'), not by finding id (migration 0003; the 0001 `decisions` table is unused).
+CREATE TABLE finding_decisions (playtest_id TEXT, finding_key TEXT,
+  decision TEXT CHECK (decision IN ('accepted','rejected','by_design')), note TEXT, decided_at INTEGER,
+  finding_id TEXT, testers_affected INTEGER /* for the stale flag */, PRIMARY KEY (playtest_id, finding_key));
 -- Durable job state. Queue messages only point here (see §13: free-tier messages expire after 24h).
 CREATE TABLE jobs (id TEXT PRIMARY KEY, kind TEXT CHECK (kind IN ('session','synthesis')),
   ref_id TEXT, stage TEXT, status TEXT CHECK (status IN ('pending','running','waiting_budget','done','failed')),
@@ -216,7 +219,7 @@ R2 keys: `builds/{playtestId}/…`, `audio/{sessionId}/{chunkIndex}.webm`, `maps
 | POST | `/v1/sessions/:id/end` | session token | Enqueues per-session processing |
 | POST | `/v1/playtests/:id/synthesize` | owner token | Enqueues cross-session synthesis |
 | GET | `/v1/playtests/:id/findings` | owner token | Findings + decisions |
-| PUT | `/v1/findings/:id/decision` | owner token | `{decision, note?}` |
+| PUT | `/v1/findings/:id/decision` | owner token | `{decision: accepted\|rejected\|by_design, note?}`; the finding must belong to the token's playtest |
 | GET | `/v1/playtests/:id/export.parquet` | owner token | Events + positions for DuckDB-WASM |
 | GET | `/play/:playtestId/*` | public | Serves the web build from R2 with correct MIME types |
 
@@ -253,12 +256,15 @@ Score: `impact = testers_affected × seconds_lost`, where seconds_lost = idle ti
    "ask_next": "...", "severity": "high|medium|low",
    "citations": ["evt_…", "utt_…"]}
   ```
-- Prompt rules: phrase causes as hypotheses; never suggest code or content; never mention a tester's identity beyond their label.
+- Prompt rules: phrase causes as hypotheses; never suggest code or content; never mention a tester's identity beyond their label. Prompt in `api/src/pipeline/prompts/writeup.v1.ts` (`PROMPT_VERSION`).
+- One write-up per cluster, highest impact first, at most 10 per run (`MAX_FINDINGS_PER_RUN`). The job saves a cursor after each finding, so a budget pause resumes without redoing finished write-ups.
 
 ### Stage 5: Validate
-- Every citation id must exist and belong to the cluster. Drop any that don't.
-- Numbers in `summary` must match the cluster stats (regex check). On mismatch, retry once, then fall back to a template.
-- Store the `model` and prompt version on each finding.
+- Every citation id must exist and belong to the cluster. Drop any that don't; if none is left, the reply fails.
+- Numbers in `title` and `summary` must match the cluster stats (regex check, number words included).
+- No code, no telling the designer what to change or make, causes phrased as hypotheses, no personal details beyond T-labels.
+- On any failure, retry once with the reasons, then fall back to a template built from the stats. If the fallback model has been removed from the catalog, use the template instead of failing the job.
+- Store the `model`, prompt version and whether the template was used on each finding.
 
 ### Evaluation (proof for the README)
 - The demo game has **4 planted friction points**. Run 10+ sessions (real friends plus scripted runs).
@@ -301,9 +307,9 @@ Based on the Fieldnotes demo:
 | `@cf/meta/llama-3.1-8b-instruct-fp8-fast` | 4,119 in / 34,868 out per M tokens | Fallback when the budget is low |
 
 ### Daily math
-- **One finding write-up** (~2,000 input + ~400 output tokens): ~135 neurons on 70B, ~22 on 8B.
+- **One finding write-up**: measured on Day 5 at ~1,000 input + ~150 output tokens, **~56–59 neurons on 70B** (4 real clusters), ~10 on 8B. A cluster with 8 quotes adds a few hundred input tokens; budget ~100 to be safe.
 - **Whisper ceiling** (turbo): 10,000 ÷ 46.63 ≈ **214 min of audio/day** if nothing else runs; the 7,000 reserve stops it at ≈ **150 min**.
-- **Demo day** (10 sessions × 6 min audio = 60 min ≈ 2,800 neurons on turbo, plus 10 findings × 2 attempts on 70B ≈ 2,700): **~5,500 neurons, a little over half the daily allowance.**
+- **Demo day** (10 sessions × 6 min audio = 60 min ≈ 2,800 neurons on turbo, plus 10 findings × 2 attempts on 70B ≈ 2,000 worst case): **under 5,000 neurons, about half the daily allowance.**
 - **Queues**: one message per session end + one per synthesis run (ids only, never events). Even 300 sessions/day ≈ 900 ops. Never one message per event or audio chunk.
 
 ### Budget rules (enforced in code)
