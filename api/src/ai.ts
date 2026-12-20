@@ -11,14 +11,19 @@ import { z } from 'zod';
 import {
   AUDIO_BYTES_PER_SEC_ESTIMATE,
   AUDIO_CHUNK_MAX_SEC,
+  CHARS_PER_TOKEN_ESTIMATE,
   HARD_STOP_NEURONS,
   LLM_FALLBACK_MODEL,
   LLM_FALLBACK_NEURONS,
+  LLM_JSON_MODE,
   LLM_MODEL,
+  LLM_NEURONS_PER_M,
   NEURONS_PER_AUDIO_MIN,
   TRANSCRIBE_MODEL,
   TRANSCRIBE_VAD_FILTER,
   WHISPER_STOP_NEURONS,
+  WRITEUP_MAX_TOKENS,
+  WRITEUP_TEMPERATURE,
   WHISPER_TURBO_MODEL,
   type TranscribeModel,
 } from './config';
@@ -52,10 +57,30 @@ export type ProviderTranscript = {
 
 export type TranscribeRequest = { model: TranscribeModel; audio: Uint8Array; vadFilter: boolean };
 
+export type GenerateRequest = {
+  model: string;
+  system: string;
+  user: string;
+  /** JSON Schema for constrained output, sent only to models with JSON mode; null for free text. */
+  jsonSchema: Readonly<Record<string, unknown>> | null;
+  maxTokens: number;
+  temperature: number;
+};
+
+export type TokenUsage = { promptTokens: number; completionTokens: number };
+
+export type ProviderCompletion = {
+  /** The model's reply as text (JSON mode objects are re-serialized). */
+  text: string;
+  /** Token counts, when the provider reports them. */
+  usage: TokenUsage | null;
+};
+
 /** What a model provider must implement. Gemini (SPEC §16) would be a second implementation. */
 export interface AIProvider {
   readonly name: string;
   transcribe(req: TranscribeRequest): Promise<ProviderTranscript>;
+  generate(req: GenerateRequest): Promise<ProviderCompletion>;
 }
 
 // --- Errors -------------------------------------------------------------------------------------
@@ -123,7 +148,7 @@ export function budgetDecision(kind: CallKind, spent: number, estimate: number):
   return { ok: true };
 }
 
-/** SPEC §13 rule 3: write-ups use the 8B model once today's spend is over 8,500. Used from Day 5. */
+/** SPEC §13 rule 3: write-ups use the fallback model once today's spend is over 8,500. */
 export function pickLlmModel(spent: number): string {
   return spent > LLM_FALLBACK_NEURONS ? LLM_FALLBACK_MODEL : LLM_MODEL;
 }
@@ -131,6 +156,18 @@ export function pickLlmModel(spent: number): string {
 /** Neurons for `durationSec` of audio on `model`. */
 export function transcribeCost(model: TranscribeModel, durationSec: number): number {
   return (NEURONS_PER_AUDIO_MIN[model] * Math.max(0, durationSec)) / 60;
+}
+
+/** Neurons for a completion on `model` (per-million-token prices in config.ts). */
+export function llmCost(model: string, promptTokens: number, completionTokens: number): number {
+  const price = LLM_NEURONS_PER_M[model];
+  if (!price) throw new Error(`no neuron price for ${model} in config.ts`);
+  return (price.input * Math.max(0, promptTokens) + price.output * Math.max(0, completionTokens)) / 1_000_000;
+}
+
+/** Pre-call token estimate from text length; deliberately on the high side. */
+export function estimateTokens(text: string): number {
+  return Math.ceil(text.length / CHARS_PER_TOKEN_ESTIMATE) + 16;
 }
 
 /** Chunk length for the estimate: R2 metadata if the player sent it, else from the byte size. */
@@ -204,6 +241,79 @@ export async function transcribe(db: D1Database, provider: AIProvider, opts: Tra
   return { ...out, model, neurons };
 }
 
+// --- writeFinding() ----------------------------------------------------------------------------
+
+export type WriteFindingOptions = {
+  system: string;
+  user: string;
+  /** Sent as response_format only if the chosen model supports JSON mode (LLM_JSON_MODE). */
+  jsonSchema: Readonly<Record<string, unknown>>;
+  /** Force a model (probe script, tests). Default: pickLlmModel(today's spend). */
+  model?: string;
+  /** Force JSON mode on or off (probe script, tests). Default: LLM_JSON_MODE[model]. */
+  jsonMode?: boolean;
+  maxTokens?: number;
+  now?: () => number;
+};
+
+export type WriteFindingResult = {
+  model: string;
+  /** The raw reply text. Stage 5 (pipeline/validate.ts) parses and checks it; nothing here trusts it. */
+  text: string;
+  usage: TokenUsage | null;
+  neurons: number;
+  jsonMode: boolean;
+};
+
+/** Workers AI could not make the reply fit the schema ("JSON Mode couldn't be met"). */
+export class JsonModeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'JsonModeError';
+  }
+}
+
+/**
+ * Stage 4 entry point: pick the model for today's spend (70B, or the fallback above 8,500),
+ * budget check (nothing above 9,500) → provider call → record spend. Throws BudgetExceededError
+ * (no call made), TransientAIError (retry later), JsonModeError (counts as invalid output) or the
+ * provider's error.
+ */
+export async function writeFinding(db: D1Database, provider: AIProvider, opts: WriteFindingOptions): Promise<WriteFindingResult> {
+  const now = opts.now ?? Date.now;
+  const maxTokens = opts.maxTokens ?? WRITEUP_MAX_TOKENS;
+  const spent = await neuronsSpentToday(db, now());
+  const model = opts.model ?? pickLlmModel(spent);
+  const promptEstimate = estimateTokens(opts.system) + estimateTokens(opts.user);
+  const estimate = llmCost(model, promptEstimate, maxTokens);
+  const decision = budgetDecision('writeup', spent, estimate);
+  if (!decision.ok) throw new BudgetExceededError(nextUtcMidnight(now()), spent, decision.limit);
+
+  const jsonMode = opts.jsonMode ?? LLM_JSON_MODE[model] === true;
+  let out: ProviderCompletion;
+  try {
+    out = await provider.generate({
+      model,
+      system: opts.system,
+      user: opts.user,
+      jsonSchema: jsonMode ? opts.jsonSchema : null,
+      maxTokens,
+      temperature: WRITEUP_TEMPERATURE,
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (/json mode couldn.?t be met/i.test(message)) {
+      // The prompt was processed even though no reply came back: charge the input side.
+      await recordUsage(db, now(), model, llmCost(model, promptEstimate, 0));
+      throw new JsonModeError(message);
+    }
+    throw classifyAIError(err, now());
+  }
+  const neurons = out.usage ? llmCost(model, out.usage.promptTokens, out.usage.completionTokens) : estimate;
+  await recordUsage(db, now(), model, neurons);
+  return { model, text: out.text, usage: out.usage, neurons, jsonMode };
+}
+
 // --- Workers AI provider -----------------------------------------------------------------------
 
 const WhisperV1Output = z.object({
@@ -261,6 +371,29 @@ export function parseWhisperOutput(model: TranscribeModel, raw: unknown): Provid
   return result;
 }
 
+const LlmOutput = z.union([
+  z.string(),
+  z.object({
+    // The JSON mode docs show `response` as an object; the model schema says string. Accept both.
+    response: z.union([z.string(), z.record(z.string(), z.unknown()), z.null()]).optional(),
+    usage: z
+      .object({ prompt_tokens: z.number().optional(), completion_tokens: z.number().optional() })
+      .partial()
+      .optional(),
+  }),
+]);
+
+/** Parses a Workers AI text-generation response (unknown → Zod) into text + token usage. */
+export function parseLlmOutput(raw: unknown): ProviderCompletion {
+  const out = LlmOutput.parse(raw);
+  if (typeof out === 'string') return { text: out, usage: null };
+  const response = out.response ?? '';
+  const text = typeof response === 'string' ? response : JSON.stringify(response);
+  const p = out.usage?.prompt_tokens;
+  const c = out.usage?.completion_tokens;
+  return { text, usage: p !== undefined && c !== undefined ? { promptTokens: p, completionTokens: c } : null };
+}
+
 function toBase64(bytes: Uint8Array): string {
   let bin = '';
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -277,6 +410,20 @@ export function workersAIProvider(ai: Ai): AIProvider {
           ? await ai.run(WHISPER_TURBO_MODEL, { audio: toBase64(audio), vad_filter: vadFilter })
           : await ai.run('@cf/openai/whisper', { audio: Array.from(audio) });
       return parseWhisperOutput(model, raw);
+    },
+    async generate({ model, system, user, jsonSchema, maxTokens, temperature }) {
+      // Models are chosen at runtime from config.ts, so the typed per-model overloads don't apply.
+      const run = ai.run.bind(ai) as unknown as (model: string, inputs: Record<string, unknown>) => Promise<unknown>;
+      const raw = await run(model, {
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: user },
+        ],
+        max_tokens: maxTokens,
+        temperature,
+        ...(jsonSchema ? { response_format: { type: 'json_schema', json_schema: jsonSchema } } : {}),
+      });
+      return parseLlmOutput(raw);
     },
   };
 }

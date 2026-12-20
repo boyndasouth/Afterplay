@@ -41,5 +41,8 @@ export function fakeProvider(...replies: Reply[]): AIProvider & { calls: Transcr
       if (next instanceof Error) throw next;
       return parseWhisperOutput(req.model, structuredClone(next));
     },
+    async generate() {
+      throw new Error('fakeProvider: no LLM replies queued');
+    },
   };
 }

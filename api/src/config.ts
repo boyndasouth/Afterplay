@@ -36,6 +36,27 @@ export const LLM_NEURONS_PER_M: Record<string, { input: number; output: number }
   [LLM_FALLBACK_MODEL]: { input: 4_119, output: 34_868 },
 };
 
+/** Models that accept Workers AI JSON mode (response_format: json_schema), per the JSON mode docs. */
+export const LLM_JSON_MODE: Record<string, boolean> = {
+  [LLM_MODEL]: true,
+  [LLM_FALLBACK_MODEL]: false,
+};
+
+// --- Stage 4: write-up --------------------------------------------------------------------------
+
+/** Most clusters written up per synthesis run, highest impact first. */
+export const MAX_FINDINGS_PER_RUN = 10;
+/** Evidence sent to the LLM for one cluster (SPEC §10: at most 8 utterances). */
+export const MAX_EVIDENCE_EVENTS = 24;
+export const MAX_EVIDENCE_QUOTES = 8;
+export const MAX_QUOTE_CHARS = 300;
+/** Output cap for one write-up; the SPEC §13 math assumes ~400 output tokens. */
+export const WRITEUP_MAX_TOKENS = 600;
+/** Low temperature: the write-up should restate evidence, not get creative. */
+export const WRITEUP_TEMPERATURE = 0.2;
+/** Rough tokens-per-character for the pre-call estimate (English text and JSON ids). */
+export const CHARS_PER_TOKEN_ESTIMATE = 3;
+
 // --- Daily budget guard (SPEC §13 "Budget rules") -------------------------------------------------
 
 /** Free allocation; resets 00:00 UTC. */

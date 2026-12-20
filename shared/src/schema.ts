@@ -206,6 +206,33 @@ export const SynthesizeResponse = z.object({
 });
 export type SynthesizeResponse = z.infer<typeof SynthesizeResponse>;
 
+// --- Findings (SPEC §10 stages 4-5) ----------------------------------------------
+
+export const FindingId = prefixedUlid('fnd');
+export const ClusterId = prefixedUlid('cl');
+export const UtteranceId = prefixedUlid('utt');
+
+export const SEVERITIES = ['high', 'medium', 'low'] as const;
+export const Severity = z.enum(SEVERITIES);
+export type Severity = z.infer<typeof Severity>;
+
+/** A citation: an event or utterance id from the finding's own cluster. */
+export const CitationId = z.union([EventId, UtteranceId]);
+
+/**
+ * Stage 4 output (SPEC §10): what the LLM must return for one cluster. Parsed from the model's
+ * text, then checked by stage 5 (citations, numbers, no content suggestions) before it is stored.
+ */
+export const FindingDraft = z.object({
+  title: z.string().trim().min(1).max(120),
+  summary: z.string().trim().min(1).max(600),
+  possible_cause: z.string().trim().min(1).max(600),
+  ask_next: z.string().trim().min(1).max(300),
+  severity: Severity,
+  citations: z.array(z.string()).min(1).max(30),
+});
+export type FindingDraft = z.infer<typeof FindingDraft>;
+
 // --- Queue (SPEC §13 rule 4) ---------------------------------------------------
 
 /** The only thing a queue message carries: a pointer to the durable row in `jobs`. */
