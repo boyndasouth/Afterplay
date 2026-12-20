@@ -281,10 +281,19 @@ Based on the Fieldnotes demo:
 - **Map**: level screenshot plus layers (paths / confusion heat / deaths), with zone outlines labeled in place.
 - **Replay scrubber**: pick a session, scrub the timeline, see the dot move; transcript lines appear at their timestamps.
 - **Feed**: Telemetry and Think-aloud tabs; clicking a finding filters the feed to its zone.
-- **Key figures**: finished, quit, deaths, median finish time, seconds stuck (computed in the API; "stuck" is the pipeline's idle signal).
-- Route `/d/:playtestId`. The owner token is asked for once and kept in the tab's sessionStorage only.
+- **Key figures**: finished, quit, deaths, median finish time, seconds stuck.
 - **Finding cards**: severity, testers affected, seconds-lost bar, evidence, quote with timestamp, scene node path, possible cause, question for next time, Accept / Reject / By design.
 - **Pipeline strip** showing processing status per stage.
+
+### Changes from the plan (Day 6, as built)
+- **Route and token**: `/d/:playtestId` (not `/dash/`). The owner token is asked for once and kept in the tab's sessionStorage only.
+- **Key figures are computed in the API** (`GET /v1/playtests/:id/dashboard`), not with DuckDB-WASM in the browser (§14 cut order). The npm `latest` build ships a 36 MB wasm (8 MB gzip), over the 25 MiB Workers Static Assets file limit. `export.parquet` was not built. "Seconds stuck" is the pipeline's idle signal (stretches ≥ `IDLE_MIN_SEC`), so it agrees with the findings. "Finished" means `level_end` with `result: complete`; median finish time uses its `duration`.
+- **Map data**: `GET /v1/playtests/:id/timeline` gives events, positions and transcript lines per T-label (never session ids), and `GET /v1/playtests/:id/map.png` gives the screenshot. Zone rectangles come from `maps/{id}.json`, written by the addon's **command-line** tool `tools/capture_map.gd` (not an editor tool) to a folder outside the game project and uploaded with `pnpm upload-map`. Without it, outlines are estimated from tester positions and drawn dashed. Paths break at time gaps, long jumps and respawns. Heat is idle stretches weighted by duration.
+- **Headline** is a fixed sentence from the top finding's stats, not model text: "{n} of {m} testers {verb} at the {zone}". For deaths in a zone, n counts the testers who died there (verb "fell" when most deaths have `cause: fell`). A cluster with mixed signals reads "ran into trouble".
+- **Feed filter**: a zone finding filters to its zone. A hotspot finding (no zone) filters to its cited events and quotes.
+- **Pipeline strip**: five cells (Play, Transcribe, Align, Cluster, Write-up + validate). The reset hour is computed in America/Chicago, so the budget message reads 7 PM during daylight saving time. A note appears when processed sessions are newer than the shown findings.
+- **Replay scrubber** was built (not cut): pick a tester, scrub or play at 4×, and the dot holds across gaps and respawns instead of sliding.
+- **400 px**: one column with findings first. The map keeps a 640 px minimum and scrolls sideways inside its own box.
 
 ## 12. Privacy & consent
 

@@ -71,8 +71,25 @@ pnpm typecheck && pnpm lint     # run before saying a task is done
 
 Godot: open `godot/` in Godot 4.8 (the project file is saved in 4.8 format). Export preset **"Web (no threads)"** goes to `godot/export/web/`. GDScript tests use GUT (`godot --headless -s addons/gut/gut_cmdln.gd`).
 
-Map capture (not headless: it renders). It writes nothing into the project and refuses an `--out` inside it:
-`Godot_v4.8-stable_win64_console.exe --path godot --script res://addons/afterplay/tools/capture_map.gd -- --afterplay-off --scene res://demo/level_2.tscn --out C:\dev\afterplay-maps\level_2 --hide Player`
+## Opening the dashboard (local)
+
+You need the playtest id (`pt_…`, from `POST /v1/playtests`) and its owner token (shown once at creation; only its hash is stored, so it can't be recovered from D1).
+
+1. **Capture the level map** (once per level, again when the level layout changes). This is a command-line Godot run, not headless (it renders), and not an editor plugin. It writes `map.png` and `map.json` (world bounds + AfterplayZone rectangles) to `--out`, which must be **outside the Godot project** (the script refuses a folder inside it). It never writes into `res://` or saves the scene. `--afterplay-off` keeps the addon from recording a session; `--hide Player` leaves the player out of the picture.
+   ```powershell
+   & "<path to>\Godot_v4.8-stable_win64_console.exe" --path godot --script res://addons/afterplay/tools/capture_map.gd -- --afterplay-off --scene res://demo/level_2.tscn --out C:\dev\afterplay-maps\level_2 --hide Player
+   ```
+2. **Upload it to R2** as `maps/{playtestId}.png` and `.json`. The manifest is checked against `MapManifest` first. Add `--remote` for your Cloudflare account. Skipping steps 1-2 still works: the map is plain dark, and zone outlines are estimated from tester positions (drawn dashed).
+   ```powershell
+   pnpm upload-map -- --playtest pt_<ULID> --dir C:\dev\afterplay-maps\level_2
+   ```
+3. **Run the API and the web app**, then open the dashboard and paste the owner token. Restart `pnpm -F api dev` if it was running before the API changed.
+   ```powershell
+   pnpm -F api dev        # http://127.0.0.1:8787
+   pnpm -F web dev        # http://localhost:5173 (must be in WEB_ORIGINS for CORS)
+   start http://localhost:5173/d/pt_<ULID>
+   ```
+   The token stays in that tab's sessionStorage only (never the URL, localStorage or logs). "Forget token" clears it; a 401 clears it and asks again.
 
 ## Environment notes (developer machine)
 
