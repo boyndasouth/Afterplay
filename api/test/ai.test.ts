@@ -211,6 +211,12 @@ describe('cleanup rules on real Whisper output', () => {
     expect(dropped.map((d) => d.reason)).toEqual(['prompt_echo']);
   });
 
+  it('drops whole-segment silence inventions seen on real turbo output, keeps them inside speech', () => {
+    const { kept, dropped } = cleanSegments([seg('To be continued...'), seg('Thank you.'), seg('Thank you for the key!')]);
+    expect(kept.map((s) => s.text)).toEqual(['Thank you for the key!']);
+    expect(dropped.map((d) => d.reason)).toEqual(['stock_phrase', 'stock_phrase']);
+  });
+
   it('the segment-level rules alone also catch the v1 invented sign-off', () => {
     const words = WHISPER_FIXTURES.speechV1.words.slice(7);
     const { kept, dropped } = cleanSegments(segmentsFromWords(words));

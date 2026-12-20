@@ -10,6 +10,7 @@ import {
   MAX_WORD_SEC,
   REPEATED_PHRASE_MAX,
   SEGMENT_GAP_SEC,
+  SILENCE_SEGMENTS,
   STOCK_PHRASES,
   TRANSCRIBE_VOCABULARY,
   WORD_START_FALLBACK_SEC,
@@ -120,6 +121,7 @@ export function dropReason(seg: TranscriptSegment): DropReason | null {
   if (hasRepeatedPhrase(words)) return 'repeated_phrase';
   const flat = ` ${words.join(' ').replace(/'/g, '')} `;
   if (STOCK_PHRASES.some((p) => flat.includes(` ${p} `))) return 'stock_phrase';
+  if (SILENCE_SEGMENTS.includes(flat.trim())) return 'stock_phrase';
   // Whisper can echo its initial_prompt on silence: 3+ words, every one a vocabulary word.
   if (words.length >= 3 && words.every((w) => VOCABULARY.has(w))) return 'prompt_echo';
   return null;

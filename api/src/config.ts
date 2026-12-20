@@ -118,6 +118,12 @@ export const STOCK_PHRASES: readonly string[] = [
   'amara org',
 ];
 
+/**
+ * Whole segments Whisper turbo invents on silence even with VAD (seen on Day 3 mic-test chunks).
+ * Matched against the entire segment only, so "thank you for the key" is kept.
+ */
+export const SILENCE_SEGMENTS: readonly string[] = ['thank you', 'thanks', 'to be continued', 'you', 'bye'];
+
 // --- Per-session job ------------------------------------------------------------------------
 
 /** Audio counts as settled when nothing arrived for this long after /end or the last chunk. */

@@ -10,7 +10,7 @@
  * paused by the budget guard) resumes where it stopped.
  */
 import { audioChunkKey } from '@afterplay/shared';
-import { TransientAIError, BudgetExceededError, transcribe } from '../ai';
+import { AudioDecodeError, TransientAIError, BudgetExceededError, transcribe } from '../ai';
 import { AUDIO_SETTLE_MS, CHUNKS_PER_INVOCATION } from '../config';
 import { newId } from '../ids';
 import type { AppEnv } from '../types';
@@ -118,10 +118,13 @@ async function transcribeStage(env: AppEnv, job: JobRow, session: SessionRow, de
             `, ${result.neurons.toFixed(1)} neurons`,
         );
       } catch (err) {
-        if (err instanceof BudgetExceededError || err instanceof TransientAIError || !isLast) throw err;
-        // A truncated last chunk (the tab closed mid-recording) is best effort.
+        if (err instanceof BudgetExceededError || err instanceof TransientAIError) throw err;
+        // Audio Workers AI cannot decode never decodes on retry: skip that chunk and keep the
+        // session (failing it would also throw away its telemetry). Any other error is skipped
+        // only on the last chunk, which can be truncated when the tab closes mid-recording.
+        if (!(err instanceof AudioDecodeError) && !isLast) throw err;
         console.warn(
-          `[afterplay] session ${session.id}: last chunk ${chunk.chunk} unreadable, skipped: ${err instanceof Error ? err.message : 'unknown error'}`,
+          `[afterplay] session ${session.id}: ${isLast ? 'last ' : ''}chunk ${chunk.chunk} unreadable, skipped: ${err instanceof Error ? err.message : 'unknown error'}`,
         );
       }
     }

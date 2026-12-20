@@ -112,6 +112,17 @@ export class TransientAIError extends Error {
   }
 }
 
+/**
+ * Workers AI could not decode the audio (3030 "Failed to decode audio file"). Permanent for that
+ * chunk: retrying the same bytes never helps, so the session job skips the chunk instead.
+ */
+export class AudioDecodeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'AudioDecodeError';
+  }
+}
+
 /** Maps a provider error to ours. Workers AI errors read like "3040: Capacity temporarily exceeded". */
 export function classifyAIError(err: unknown, now: number): Error {
   const message = err instanceof Error ? err.message : String(err);
@@ -119,6 +130,7 @@ export function classifyAIError(err: unknown, now: number): Error {
     // The platform itself says the allowance is gone: same handling as our own guard.
     return new BudgetExceededError(nextUtcMidnight(now), Number.NaN, HARD_STOP_NEURONS);
   }
+  if (/\b3030\b|failed to decode audio/i.test(message)) return new AudioDecodeError(message);
   if (/\b3040\b|capacity|temporar|timed? ?out|network|connection|\b5\d\d\b/i.test(message)) {
     return new TransientAIError(message);
   }

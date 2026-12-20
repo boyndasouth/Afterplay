@@ -202,6 +202,23 @@ describe('per-session job', () => {
     expect(await sessionStatus(sessionId)).toBe('processed');
   });
 
+  it('an undecodable chunk (3030) that is not the last is skipped, not retried', async () => {
+    const { sessionId, jobId } = await endedSession(true, [
+      { start: 0, duration: 30 },
+      { start: 30, duration: 30 },
+    ]);
+    const provider = fakeProvider(
+      new Error('AiError: 3030: Failed to decode audio file. Ensure it is a valid audio format.'),
+      WHISPER_FIXTURES.speechTurbo,
+    );
+    expect(await processJob(env, jobId, deps(provider, at(Date.now() + SETTLED)))).toBe('done');
+    expect(logs.join('\n')).toMatch(/chunk 0 unreadable, skipped/);
+    expect(await sessionStatus(sessionId)).toBe('processed');
+    expect(await job(jobId)).toMatchObject({ status: 'done', attempts: 0 });
+    const utts = await env.DB.prepare('SELECT chunk FROM utterances WHERE session_id = ?1').bind(sessionId).all();
+    expect(utts.results).toEqual([{ chunk: 1 }]);
+  });
+
   it('the same error on a chunk that is not the last is retried', async () => {
     const { jobId } = await endedSession(true, [
       { start: 0, duration: 30 },
