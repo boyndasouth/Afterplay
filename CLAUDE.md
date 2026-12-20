@@ -24,7 +24,7 @@ afterplay/
 │  ├─ src/play/              # serves Godot builds from R2 at /play/:playtestId/ + host bridge
 │  ├─ src/queue/             # queue producer (enqueueJob), consumer and cron
 │  ├─ src/pipeline/          # session job (transcribe, align), synthesis job (cluster, writeup), validate, templates
-│  ├─ src/pipeline/prompts/  # versioned LLM prompts (writeup.v1.ts exports PROMPT_VERSION)
+│  ├─ src/pipeline/prompts/  # versioned LLM prompts (writeup.v2.ts is current; each exports PROMPT_VERSION)
 │  ├─ src/findings/          # GET findings read model + PUT decision route
 │  ├─ src/ai.ts              # ONLY place that calls Workers AI / Gemini
 │  ├─ src/config.ts          # tunable constants (idle threshold, death penalty, DBSCAN eps)
@@ -92,9 +92,9 @@ Godot: open `godot/` in Godot 4.8 (the project file is saved in 4.8 format). Exp
 1. **Clustering is deterministic.** Stages 1–3 (transcribe → align → cluster) involve no LLM reasoning. The LLM only *writes up* clusters.
 2. **Structured evidence in, JSON out.** `writeFinding()` gets cluster stats + ≤ 8 utterances + event IDs (built by `pipeline/evidence.ts`; tester labels only, no positions or session ids), and returns text that must parse as `FindingDraft` in `shared/schema.ts`. The 70B gets JSON mode (`response_format: json_schema`).
 3. **Every claim is cited.** `citations` must reference ids from that cluster's evidence.
-4. **Validate, then trust.** `pipeline/validate.ts` drops citations that are not in the cluster's evidence, checks every number in `title` and `summary` against the cluster stats, and rejects code, telling the designer what to change or make, causes stated as fact, and gendered references. On failure: retry once with the reasons, then use the stats template in `pipeline/templates.ts`. Each finding stores `model`, `prompt_version`, `used_template`, `dropped_citations` and `rejected_reasons`.
+4. **Validate, then trust.** `pipeline/validate.ts` drops citations that are not in the cluster's evidence, checks every number in `title` and `summary` against the cluster stats, and rejects code, telling the designer what to change or make, causes stated as fact, gendered references, titles that don't name the zone and the friction, and an `ask_next` that asks testers for fixes instead of what they saw, expected or were trying to do. On failure: retry once with the reasons, then use the stats template in `pipeline/templates.ts`. Each finding stores `model`, `prompt_version`, `used_template`, `dropped_citations` and `rejected_reasons`.
 5. **Hypotheses, not orders.** Prompts phrase causes as "possible cause" and never suggest code or content changes.
-6. Prompts live in `api/src/pipeline/prompts/` as versioned TypeScript modules (`writeup.v1.ts`, exporting `PROMPT_VERSION`; `.ts` so the Worker bundle and vitest load them without custom rules). A changed prompt is a new file with a new version. Save the prompt version and model on each finding.
+6. Prompts live in `api/src/pipeline/prompts/` as versioned TypeScript modules (`writeup.v2.ts` is current, `writeup.v1.ts` stays because stored findings name it; each exports `PROMPT_VERSION`; `.ts` so the Worker bundle and vitest load them without custom rules). A changed prompt is a new file with a new version. Save the prompt version and model on each finding.
 7. **Decisions survive re-runs.** Synthesis replaces clusters and findings, so decisions live in `finding_decisions` keyed by `(playtest_id, finding_key)`: `zone:<zone_id>`, or `hotspot:<x>,<y>` reused by a later hotspot within `DBSCAN_EPS_PX` (`pipeline/finding-keys.ts`). A run's findings stay hidden until its last write-up, then one batch swaps out the old set. A decision is `stale` when the finding's `testers_affected` differs from when it was made.
 
 ## Free-tier budget rules (see SPEC.md §13)
@@ -117,7 +117,7 @@ Godot: open `godot/` in Godot 4.8 (the project file is saved in 4.8 format). Exp
 
 - Every pipeline stage has unit tests with fixture sessions in `api/test/fixtures/` (including the 4 planted friction points).
 - Ingest tests: idempotent re-POST of the same event IDs, oversized batch rejection, bad token → 401.
-- `validate.ts` tests: fabricated citation is dropped; mismatched number, code or a content suggestion triggers the retry and then the template. The real 70B reply is a fixture in `api/test/fixtures/writeup/`.
+- `validate.ts` tests: fabricated citation is dropped; mismatched number, code or a content suggestion triggers the retry and then the template. Real 70B replies (v1 and v2) are fixtures in `api/test/fixtures/writeup/`.
 - Before marking a task done: `pnpm typecheck && pnpm lint && pnpm -F api test` all pass.
 
 ## Working style for agents

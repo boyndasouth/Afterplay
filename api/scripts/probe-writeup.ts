@@ -13,7 +13,7 @@
 import { neuronsSpentToday, workersAIProvider, writeFinding } from '../src/ai';
 import { listFindings } from '../src/findings/routes';
 import { loadEvidence, type ClusterRow } from '../src/pipeline/evidence';
-import { PROMPT_VERSION, RESPONSE_JSON_SCHEMA, SYSTEM_PROMPT, userPrompt } from '../src/pipeline/prompts/writeup.v1';
+import { PROMPT_VERSION, RESPONSE_JSON_SCHEMA, SYSTEM_PROMPT, userPrompt } from '../src/pipeline/prompts/writeup.v2';
 import type { AppEnv } from '../src/types';
 
 const PING_SCHEMA = { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] } as const;

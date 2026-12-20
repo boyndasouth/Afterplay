@@ -7,6 +7,8 @@
  *   4. numbers every number in title and summary is one of the cluster stats
  *   5. content no code, no telling the designer what to change or make (core rule), causes
  *              phrased as hypotheses, no personal details about testers
+ *   6. form    the title names the zone and the friction (never a bare "Frustration"); ask_next
+ *              asks what the tester saw, expected or was trying to do, never for fixes or ideas
  * A failure returns every reason, so the retry can tell the model what to fix.
  */
 import { FindingDraft } from '@afterplay/shared';
@@ -94,6 +96,38 @@ const PERSONAL_PATTERNS: RegExp[] = [/\b(he|she|him|her|his|hers|himself|herself
 /** A cause must read as a hypothesis. */
 const HYPOTHESIS = /\b(possibl\w*|perhaps|may|might|could|likely|unclear|seems?)\b/i;
 
+// --- Form rules (prompt v2) ----------------------------------------------------------------------
+
+/** Words that say what the friction was. */
+const FRICTION_WORDS =
+  /\b(deaths?|died|dies|dying|falls?|fell|falling|idl(e|es|ed|ing)|stuck|stall\w*|wait\w*|paus\w*|quits?|quitting|backtrack\w*|retrac\w*|lost|confus\w*|hesitat\w*|struggl\w*|fail\w*|repeat\w*|retr(y|ies|ied)|spikes?)\b/i;
+
+/** "start_area", "Start Area" and "start-area" all name zone start_area. */
+const zoneWords = (text: string) => text.toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
+
+/** ask_next must be about the tester's own experience at that moment... */
+const EXPERIENCE_QUESTION =
+  /\b(see|saw|seen|notic\w*|spot(ted)?|expect\w*|trying|try to|tried|wanted to|want to|look\w* for|aim\w*|goal|thought|think (was|would|is) happen\w*|plan\w*|intend\w*|understand|figure)\b/i;
+
+/** ...and never ask testers to design the fix. */
+const FIX_QUESTION =
+  /\b(suggest\w*|ideas?|improv\w*|fix\w*|redesign\w*|would help|could help|might help|help you|make (it|this|that|the \w+)( feel)? (easier|better|clearer|less \w+|more \w+)|what would make|what could make|how (would|could|should|can) (we|you|the game|the designer|this|it) (change|improve|fix|make)|should (we|the game|the designer|be changed))\b/i;
+
+/** "What do you think would make the spike corridor feel less frustrating?" */
+const MAKE_BETTER = /\b(would|could|might) (make|have made)\b[^?]*\b(easier|better|clearer|simpler|less|more|fun|enjoyable|fair\w*)\b/i;
+
+export function formViolations(draft: FindingDraft, ev: WriteupEvidence): string[] {
+  const reasons: string[] = [];
+  const title = zoneWords(draft.title);
+  const zone = ev.cluster.zone_id ? zoneWords(ev.cluster.zone_id) : null;
+  const namesPlace = zone ? title.includes(zone) : /\b(unlabeled|unlabelled|hotspot|spot)\b/.test(title);
+  if (!namesPlace) reasons.push(zone ? `title does not name the zone ${ev.cluster.zone_id}` : 'title does not name the place (an unlabeled spot)');
+  if (!FRICTION_WORDS.test(draft.title)) reasons.push('title does not say what the friction was (deaths, falls, idling, quits, backtracking)');
+  if (FIX_QUESTION.test(draft.ask_next) || MAKE_BETTER.test(draft.ask_next)) reasons.push('ask_next asks testers for fixes or design ideas');
+  else if (!EXPERIENCE_QUESTION.test(draft.ask_next)) reasons.push('ask_next does not ask what the tester saw, expected or was trying to do');
+  return reasons;
+}
+
 export function contentViolations(draft: FindingDraft): string[] {
   const reasons: string[] = [];
   const fields: [string, string][] = [
@@ -143,6 +177,7 @@ export function validateDraft(text: string, ev: WriteupEvidence): ValidationResu
     if (wrong.length) reasons.push(`${name} states ${wrong.join(', ')}, which is not in the cluster stats`);
   }
   reasons.push(...contentViolations(draft));
+  reasons.push(...formViolations(draft, ev));
 
   if (reasons.length) return { ok: false, reasons, dropped };
   return { ok: true, draft: { ...draft, citations }, dropped };

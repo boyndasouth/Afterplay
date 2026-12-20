@@ -10,13 +10,13 @@ import { BudgetExceededError, ModelUnavailableError, nextUtcMidnight, recordUsag
 import { DBSCAN_EPS_PX, LLM_FALLBACK_MODEL, LLM_MODEL } from '../src/config';
 import type { WriteupEvidence } from '../src/pipeline/evidence';
 import { assignFindingKeys, hotspotAnchor } from '../src/pipeline/finding-keys';
-import { PROMPT_VERSION } from '../src/pipeline/prompts/writeup.v1';
+import { PROMPT_VERSION } from '../src/pipeline/prompts/writeup.v2';
 import { templateFinding, templateSeverity } from '../src/pipeline/templates';
 import { numbersIn, validateDraft, type ValidationResult } from '../src/pipeline/validate';
 import { writeUpCluster } from '../src/pipeline/writeup';
 import { processJob } from '../src/queue/consumer';
 import type { JobDeps } from '../src/queue/jobs';
-import { WRITEUP_FIXTURE, echoWriter, fakeAiBinding, llmReply, realWriteupReply } from './fake-ai';
+import { WRITEUP_FIXTURE, WRITEUP_V1_FIXTURE, echoWriter, fakeAiBinding, llmReply, realWriteupReply } from './fake-ai';
 import { api, createPlaytest, postJson } from './helpers';
 import { seedEmberHollow } from './seed';
 
@@ -59,6 +59,10 @@ const hot = (cx: number, cy: number) => ({ kind: 'hotspot' as const, zoneId: nul
 // --- Stage 5 ------------------------------------------------------------------------------------
 
 describe('stage 5: validate', () => {
+  it('the fixture is a real writeup.v2 reply', () => {
+    expect(WRITEUP_FIXTURE.prompt_version).toBe(PROMPT_VERSION);
+  });
+
   it('accepts the real 70B reply as recorded, keeping both citations', () => {
     const result = validateDraft(WRITEUP_FIXTURE.text, EV);
     expect(result).toMatchObject({ ok: true, dropped: [] });
@@ -89,10 +93,7 @@ describe('stage 5: validate', () => {
   });
 
   it('rejects a number in the summary that is not a cluster stat', () => {
-    const result = validateDraft(
-      withChanges({ summary: 'The bridge zone affected 1 tester out of 1 sessions, with 12 death signals and 80 seconds lost.' }),
-      EV,
-    );
+    const result = validateDraft(withChanges({ summary: 'One tester fell 12 times, losing 80 seconds.' }), EV);
     expect(reasonsOf(result)).toEqual(['summary states 12, which is not in the cluster stats']);
     expect(validateDraft(withChanges({ summary: 'One tester died ten times here.' }), EV).ok).toBe(true);
     expect(validateDraft(withChanges({ summary: 'One tester died eleven times here.' }), EV).ok).toBe(false);
@@ -118,7 +119,7 @@ describe('stage 5: validate', () => {
     for (const [field, text] of [
       ['possible_cause', 'Possibly the gap is too wide. Consider adding a ledge before the bridge.'],
       ['possible_cause', 'Possibly the gap is too wide, so the designer should widen the platform.'],
-      ['summary', 'The bridge zone affected 1 tester. Reduce the gap to fix it.'],
+      ['summary', 'One tester fell 10 times. Reduce the gap to fix it.'],
       ['ask_next', 'Would it help if the platform should be widened?'],
       ['possible_cause', 'It is recommended to slow the platform; possibly it is too fast.'],
     ] as const) {
@@ -137,17 +138,73 @@ describe('stage 5: validate', () => {
     expect(reasonsOf(fact)).toContain('possible_cause is not phrased as a hypothesis');
     const task = validateDraft(withChanges({ ask_next: 'Watch where testers look before jumping.' }), EV);
     expect(task.ok).toBe(false);
-    const gender = validateDraft(withChanges({ summary: 'The bridge zone affected 1 tester; she died 10 times.' }), EV);
+    const gender = validateDraft(withChanges({ summary: 'One tester fell 10 times; she lost 80 seconds.' }), EV);
     expect(reasonsOf(gender)).toContain('summary refers to a tester by more than their label');
+  });
+
+  it('titles must name the zone and the friction, never a bare word', () => {
+    for (const title of ['Frustration', 'Confusion on the level', 'Falls', 'Trouble on bridge']) {
+      expect(reasonsOf(validateDraft(withChanges({ title }), EV)).some((r) => r.startsWith('title does not'))).toBe(true);
+    }
+    expect(reasonsOf(validateDraft(withChanges({ title: 'Frustration' }), EV))).toEqual([
+      'title does not name the zone bridge',
+      'title does not say what the friction was (deaths, falls, idling, quits, backtracking)',
+    ]);
+    for (const title of ['Repeated falls on bridge', '10 deaths on the Bridge', 'T1 kept dying at bridge']) {
+      expect(validateDraft(withChanges({ title }), EV).ok).toBe(true);
+    }
+    // Zone ids match however they are spaced or cased.
+    const start: WriteupEvidence = { ...EV, cluster: { ...EV.cluster, zone_id: 'start_area' } };
+    expect(reasonsOf(validateDraft(withChanges({ title: 'Long idling in Start Area', summary: 'One tester lost 80 seconds.' }), start))).toEqual([]);
+    const hotspot: WriteupEvidence = { ...EV, cluster: { ...EV.cluster, kind: 'hotspot', zone_id: null } };
+    expect(validateDraft(withChanges({ title: 'Deaths at an unlabeled spot' }), hotspot).ok).toBe(true);
+    expect(reasonsOf(validateDraft(withChanges({ title: 'Deaths near the pit' }), hotspot))).toEqual([
+      'title does not name the place (an unlabeled spot)',
+    ]);
+  });
+
+  it('ask_next must ask what the tester saw, expected or was trying to do, never for fixes', () => {
+    for (const ask_next of [
+      'What do you think would help you judge the jump distance more accurately in this zone?',
+      'What do you think would make the spike corridor zone feel less frustrating?',
+      'What would make it easier to cross the bridge?',
+      'Do you have any ideas for the bridge?',
+      'How could this section be improved?',
+      'What would you suggest for the gap?',
+    ]) {
+      expect(reasonsOf(validateDraft(withChanges({ ask_next }), EV))).toEqual(['ask_next asks testers for fixes or design ideas']);
+    }
+    expect(reasonsOf(validateDraft(withChanges({ ask_next: 'How did the bridge feel?' }), EV))).toEqual([
+      'ask_next does not ask what the tester saw, expected or was trying to do',
+    ]);
+    for (const ask_next of [
+      'What were you trying to do when you jumped and fell on the bridge?',
+      'What did you expect to happen when you jumped from the ledge?',
+      'What did you see on the bridge before you fell?',
+      'What were you looking for while you stood still?',
+    ]) {
+      expect(validateDraft(withChanges({ ask_next }), EV).ok).toBe(true);
+    }
+  });
+
+  it('the real v1 reply now fails: its ask_next asked the tester for a fix', () => {
+    expect(reasonsOf(validateDraft(WRITEUP_V1_FIXTURE.text, WRITEUP_V1_FIXTURE.evidence))).toEqual([
+      'ask_next asks testers for fixes or design ideas',
+    ]);
   });
 
   it('the stats template always validates (zone and hotspot)', () => {
     const zoneTemplate = templateFinding(EV);
     expect(validateDraft(JSON.stringify(zoneTemplate), EV).ok).toBe(true);
+    expect(zoneTemplate.title).toBe('Deaths in bridge');
     expect(zoneTemplate.summary).toBe('1 of 1 testers hit friction in zone bridge: 10 deaths, 80 seconds lost.');
     expect(zoneTemplate.severity).toBe('high');
     const hotspotEv: WriteupEvidence = { ...EV, cluster: { ...EV.cluster, kind: 'hotspot', zone_id: null, seconds_lost: 15 } };
     expect(validateDraft(JSON.stringify(templateFinding(hotspotEv)), hotspotEv).ok).toBe(true);
+    expect(templateFinding(hotspotEv).title).toBe('Deaths at an unlabeled spot');
+    const mixed: WriteupEvidence = { ...EV, cluster: { ...EV.cluster, zone_id: 'start_area', signals: { idle: 3, death: 0, quit: 3, backtrack: 0 } } };
+    expect(templateFinding(mixed).title).toBe('Idling and quits in start_area');
+    expect(validateDraft(JSON.stringify(templateFinding(mixed)), mixed).ok).toBe(true);
     expect(templateSeverity(hotspotEv)).toBe('low');
   });
 });
@@ -166,12 +223,12 @@ describe('stage 4: write-up through ai.ts (fake binding)', () => {
     expect(JSON.stringify(inputs)).not.toMatch(/session_id|ses_|"x":|"y":/); // structured evidence only
     expect(out).toMatchObject({ model: LLM_MODEL, promptVersion: PROMPT_VERSION, usedTemplate: false, llmCalls: 1, rejected: [] });
     expect(out.draft.title).toBe('Falls on bridge');
-    expect(out.neurons).toBeCloseTo(59.0165, 3); // 1038 in + 153 out on the 70B
+    expect(out.neurons).toBeCloseTo(62.4994, 3); // 1207 in + 148 out on the 70B
     const usage = await env.DB.prepare('SELECT neurons, calls FROM ai_usage WHERE day = ?1 AND model = ?2')
       .bind(utcDay(day), LLM_MODEL)
       .first<{ neurons: number; calls: number }>();
     expect(usage?.calls).toBe(1);
-    expect(usage?.neurons).toBeCloseTo(59.0165, 3);
+    expect(usage?.neurons).toBeCloseTo(62.4994, 3);
   });
 
   it('accepts a JSON mode response that comes back as an object', async () => {
@@ -243,7 +300,7 @@ describe('stage 4: write-up through ai.ts (fake binding)', () => {
     const out = await writeUpCluster(env.DB, workersAIProvider(binding), EV, () => day);
     expect(run.mock.calls[0]?.[0]).toBe(LLM_FALLBACK_MODEL);
     expect(out).toMatchObject({ usedTemplate: false, model: LLM_FALLBACK_MODEL });
-    expect(out.neurons).toBeCloseTo((4_119 * 1038 + 34_868 * 153) / 1e6, 4);
+    expect(out.neurons).toBeCloseTo((4_119 * 1207 + 34_868 * 148) / 1e6, 4);
   });
 
   it('the main model being gone is not hidden behind a template', async () => {

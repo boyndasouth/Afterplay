@@ -15,12 +15,22 @@ const TEMPLATE_QUOTE_CITATIONS = 2;
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** Same rule the prompt gives the model (writeup.v1 rule 8), computed here. */
+/** Same rule the prompt gives the model (writeup.v2 rule 9), computed here. */
 export function templateSeverity(ev: WriteupEvidence): Severity {
   const c = ev.cluster;
   if (c.signals.quit > 0 || (c.testers_affected * 2 >= c.sessions_total && c.seconds_lost >= 60)) return 'high';
   if (c.seconds_lost < 20) return 'low';
   return 'medium';
+}
+
+/** "Deaths and idling", from the signal kinds present (no numbers, so the title always validates). */
+export function templateFriction(ev: WriteupEvidence): string {
+  const s = ev.cluster.signals;
+  const kinds = [s.death ? 'deaths' : null, s.idle ? 'idling' : null, s.quit ? 'quits' : null, s.backtrack ? 'backtracking' : null].filter(
+    (k): k is string => k !== null,
+  );
+  const text = kinds.length > 1 ? `${kinds.slice(0, -1).join(', ')} and ${kinds.at(-1)}` : (kinds[0] ?? 'stalls');
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /** Coordinates are left out on purpose: the summary may only state cluster stats (stage 5 rule 4). */
@@ -38,7 +48,7 @@ export function templateFinding(ev: WriteupEvidence): FindingDraft {
     ...ev.quotes.slice(0, TEMPLATE_QUOTE_CITATIONS).map((q) => q.id),
   ];
   return {
-    title: `Friction in ${c.zone_id ?? 'an unlabeled spot'}`,
+    title: `${templateFriction(ev)} ${c.zone_id ? `in ${c.zone_id}` : 'at an unlabeled spot'}`,
     summary:
       `${c.testers_affected} of ${c.sessions_total} testers hit friction in ${place}: ` +
       `${parts.join(', ') || 'no signals'}, ${c.seconds_lost} seconds lost.`,

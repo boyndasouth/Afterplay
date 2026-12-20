@@ -11,7 +11,7 @@ import type { FindingDraft } from '@afterplay/shared';
 import { JsonModeError, ModelUnavailableError, writeFinding, type AIProvider } from '../ai';
 import { LLM_FALLBACK_MODEL } from '../config';
 import type { WriteupEvidence } from './evidence';
-import { PROMPT_VERSION, RESPONSE_JSON_SCHEMA, SYSTEM_PROMPT, retryPrompt, userPrompt } from './prompts/writeup.v1';
+import { PROMPT_VERSION, RESPONSE_JSON_SCHEMA, SYSTEM_PROMPT, retryPrompt, userPrompt } from './prompts/writeup.v2';
 import { TEMPLATE_MODEL, templateFinding } from './templates';
 import { validateDraft } from './validate';
 

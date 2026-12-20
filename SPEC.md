@@ -256,13 +256,14 @@ Score: `impact = testers_affected × seconds_lost`, where seconds_lost = idle ti
    "ask_next": "...", "severity": "high|medium|low",
    "citations": ["evt_…", "utt_…"]}
   ```
-- Prompt rules: phrase causes as hypotheses; never suggest code or content; never mention a tester's identity beyond their label. Prompt in `api/src/pipeline/prompts/writeup.v1.ts` (`PROMPT_VERSION`).
+- Prompt rules: phrase causes as hypotheses; never suggest code or content; never mention a tester's identity beyond their label. Prompt in `api/src/pipeline/prompts/writeup.v2.ts` (`PROMPT_VERSION`). Titles name the zone and the friction ("Repeated falls on bridge"); `ask_next` asks what the tester saw, expected or was trying to do, never for fix or design ideas.
 - One write-up per cluster, highest impact first, at most 10 per run (`MAX_FINDINGS_PER_RUN`). The job saves a cursor after each finding, so a budget pause resumes without redoing finished write-ups.
 
 ### Stage 5: Validate
 - Every citation id must exist and belong to the cluster. Drop any that don't; if none is left, the reply fails.
 - Numbers in `title` and `summary` must match the cluster stats (regex check, number words included).
 - No code, no telling the designer what to change or make, causes phrased as hypotheses, no personal details beyond T-labels.
+- The title names the zone (or "an unlabeled spot") and the friction; `ask_next` asks about what the tester saw, expected or was trying to do and never asks for fixes.
 - On any failure, retry once with the reasons, then fall back to a template built from the stats. If the fallback model has been removed from the catalog, use the template instead of failing the job.
 - Store the `model`, prompt version and whether the template was used on each finding.
 

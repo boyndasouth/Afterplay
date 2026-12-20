@@ -5,22 +5,28 @@
 import { vi } from 'vitest';
 import { parseWhisperOutput, workersAIProvider, type AIProvider, type ProviderTranscript, type TranscribeRequest } from '../src/ai';
 import type { WriteupEvidence } from '../src/pipeline/evidence';
-import realWriteup from './fixtures/writeup/bridge.llama-3.3-70b.json';
+import realWriteupV1 from './fixtures/writeup/bridge.v1.llama-3.3-70b.json';
+import realWriteup from './fixtures/writeup/bridge.v2.llama-3.3-70b.json';
 import speechTurbo from './fixtures/whisper/speech-chunk.turbo.json';
 import silentTurbo from './fixtures/whisper/silent-chunk.turbo.json';
 import speechV1 from './fixtures/whisper/speech-chunk.whisper.json';
 import silentV1 from './fixtures/whisper/silent-chunk.whisper.json';
 
-/**
- * The first real 70B write-up (2026-12-20, Day 4 bridge cluster): the evidence it was given, the
- * reply text verbatim and its token usage.
- */
-export const WRITEUP_FIXTURE = realWriteup as unknown as {
+type WriteupFixture = {
+  prompt_version: string;
   model: string;
   evidence: WriteupEvidence;
   text: string;
   usage: { promptTokens: number; completionTokens: number };
 };
+
+/**
+ * Real 70B write-ups of the Day 4 bridge cluster (2026-12-20): the evidence each was given, the
+ * reply text verbatim and its token usage. v2 is the current prompt; v1 is kept to show what v2's
+ * rules now reject (its ask_next asked the tester for a fix).
+ */
+export const WRITEUP_FIXTURE = realWriteup as unknown as WriteupFixture;
+export const WRITEUP_V1_FIXTURE = realWriteupV1 as unknown as WriteupFixture;
 
 /** A raw Workers AI text-generation response as the binding returns it. */
 export function llmReply(body: unknown, usage = { prompt_tokens: 1038, completion_tokens: 153 }) {
@@ -51,7 +57,7 @@ export function echoWriter() {
     const ev = evidenceOf(inputs);
     const c = ev.cluster;
     return llmReply({
-      title: `Friction in ${c.zone_id ?? 'an unlabeled spot'}`,
+      title: `Repeated stalls ${c.zone_id ? `in ${c.zone_id}` : 'at an unlabeled spot'}`,
       summary: `${c.testers_affected} of ${c.sessions_total} testers lost ${c.seconds_lost} seconds here.`,
       possible_cause: 'Possibly the way forward is not visible from here.',
       ask_next: 'What were you looking for at this point?',
