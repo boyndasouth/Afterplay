@@ -8,6 +8,7 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { AUDIO_CHUNK_DURATION_HEADER, AUDIO_CHUNK_START_HEADER } from '@afterplay/shared';
 import { HTTPException } from 'hono/http-exception';
+import { dashboard } from './dashboard/routes';
 import { findings } from './findings/routes';
 import { playtests } from './ingest/playtests';
 import { sessions } from './ingest/sessions';
@@ -31,6 +32,7 @@ app.use(
   }),
 );
 app.route('/v1/playtests', playtests);
+app.route('/v1/playtests', dashboard);
 app.route('/v1/sessions', sessions);
 app.route('/v1/findings', findings);
 app.route('/play', play);

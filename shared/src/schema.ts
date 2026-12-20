@@ -330,6 +330,147 @@ export const FindingsResponse = z.object({
 });
 export type FindingsResponse = z.infer<typeof FindingsResponse>;
 
+// --- Dashboard (SPEC §11) ------------------------------------------------------------
+
+export const TesterLabel = z.string().regex(/^T[1-9][0-9]*$/);
+
+/** A rectangle in game world units (Godot 2D: x right, y down). */
+export const WorldRect = z.object({
+  x: z.number(),
+  y: z.number(),
+  w: z.number().nonnegative(),
+  h: z.number().nonnegative(),
+});
+export type WorldRect = z.infer<typeof WorldRect>;
+
+/**
+ * maps/{playtestId}.json in R2, written by godot/addons/afterplay/tools/capture_map.gd next to
+ * maps/{playtestId}.png and uploaded with `pnpm upload-map`. `world` is the area the image shows.
+ */
+export const MapManifest = z.object({
+  version: z.literal(1),
+  scene: z.string().max(256).optional(),
+  world: WorldRect.refine((r) => r.w > 0 && r.h > 0, 'world must have an area'),
+  image: z.object({ width: z.number().int().positive(), height: z.number().int().positive() }),
+  zones: z
+    .array(
+      WorldRect.extend({
+        zone_id: z.string().min(1).max(64),
+        display_name: z.string().max(100).default(''),
+        node_path: z.string().max(256).optional(),
+      }),
+    )
+    .max(200),
+});
+export type MapManifest = z.infer<typeof MapManifest>;
+
+export const MapZone = z.object({
+  zoneId: z.string(),
+  /** Designer's display name, or the zone id when it has none. */
+  name: z.string(),
+  sceneNode: z.string().nullable(),
+  rect: WorldRect,
+  /** manifest: the AfterplayZone's real shape. observed: the extent of tester positions in it (approximate). */
+  source: z.enum(['manifest', 'observed']),
+});
+export type MapZone = z.infer<typeof MapZone>;
+
+export const SESSION_STATUSES = ['live', 'ended', 'processed', 'failed'] as const;
+export const JOB_STATUSES = SYNTHESIS_STATUSES;
+export const JobStatus = z.enum(JOB_STATUSES);
+export type JobStatus = z.infer<typeof JobStatus>;
+
+/** How one session ended: reached the level end, quit, or neither (still playing, closed the tab). */
+export const SessionResult = z.enum(['finished', 'quit', 'unfinished']);
+export type SessionResult = z.infer<typeof SessionResult>;
+
+export const DashboardSession = z.object({
+  label: TesterLabel,
+  status: z.enum(SESSION_STATUSES),
+  consentAudio: z.boolean(),
+  /** Unix ms */
+  startedAt: z.number().int().nullable(),
+  endedAt: z.number().int().nullable(),
+  result: SessionResult,
+  /** Session-clock seconds at the level end (finished only). */
+  finishSec: z.number().nonnegative().nullable(),
+  deaths: z.number().int().nonnegative(),
+  /** Idle stretches of at least IDLE_MIN_SEC, the pipeline's idle friction signal. */
+  stuckSec: z.number().nonnegative(),
+  /** The per-session pipeline job (transcribe, align); null before the session ended. */
+  job: z.object({ stage: z.string(), status: JobStatus, nextRunAt: z.number().int().nullable() }).nullable(),
+});
+export type DashboardSession = z.infer<typeof DashboardSession>;
+
+/** Key figures (SPEC §11), computed in the API (SPEC §14 cut order: no DuckDB-WASM). */
+export const KeyFigures = z.object({
+  sessions: z.number().int().nonnegative(),
+  finished: z.number().int().nonnegative(),
+  quit: z.number().int().nonnegative(),
+  deaths: z.number().int().nonnegative(),
+  /** null when nobody finished. */
+  medianFinishSec: z.number().nonnegative().nullable(),
+  secondsStuck: z.number().nonnegative(),
+});
+export type KeyFigures = z.infer<typeof KeyFigures>;
+
+/** GET /v1/playtests/:id/dashboard (owner token) */
+export const DashboardResponse = z.object({
+  playtest: z.object({
+    id: PlaytestId,
+    game: z.string().nullable(),
+    build: z.string().nullable(),
+    /** Unix ms */
+    createdAt: z.number().int().nullable(),
+  }),
+  sessions: z.array(DashboardSession),
+  figures: KeyFigures,
+  map: z.object({
+    /** The world area to draw; null when there is neither a manifest nor any position. */
+    world: WorldRect.nullable(),
+    /** GET /v1/playtests/:id/map.png serves it (owner token); null when R2 has no image. */
+    image: z.object({ width: z.number().int().positive(), height: z.number().int().positive() }).nullable(),
+    zones: z.array(MapZone),
+  }),
+});
+export type DashboardResponse = z.infer<typeof DashboardResponse>;
+
+export const TimelineEvent = z.object({
+  id: EventId,
+  t: z.number(),
+  type: EventType,
+  x: z.number().nullable(),
+  y: z.number().nullable(),
+  zoneId: z.string().nullable(),
+  nodePath: z.string().nullable(),
+  data: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).nullable(),
+});
+export type TimelineEvent = z.infer<typeof TimelineEvent>;
+
+export const TimelineUtterance = z.object({
+  id: UtteranceId,
+  tStart: z.number(),
+  tEnd: z.number(),
+  text: z.string(),
+  zoneId: z.string().nullable(),
+});
+export type TimelineUtterance = z.infer<typeof TimelineUtterance>;
+
+/** GET /v1/playtests/:id/timeline (owner token): what each tester did and said. Labels only. */
+export const TimelineResponse = z.object({
+  sessions: z.array(
+    z.object({
+      label: TesterLabel,
+      /** Every event but 'pos', by t. */
+      events: z.array(TimelineEvent),
+      /** Position samples [t, x, y], by t. */
+      positions: z.array(z.tuple([z.number(), z.number(), z.number()])),
+      utterances: z.array(TimelineUtterance),
+    }),
+  ),
+});
+export type TimelineResponse = z.infer<typeof TimelineResponse>;
+
 // --- Queue (SPEC §13 rule 4) ---------------------------------------------------
 
 /** The only thing a queue message carries: a pointer to the durable row in `jobs`. */

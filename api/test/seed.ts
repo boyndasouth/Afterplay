@@ -28,6 +28,7 @@ export async function seedEmberHollow(playtestId: string) {
   await env.DB.batch([
     env.DB.prepare('DELETE FROM events WHERE session_id IN (SELECT value FROM json_each(?1))').bind(ids),
     env.DB.prepare('DELETE FROM utterances WHERE session_id IN (SELECT value FROM json_each(?1))').bind(ids),
+    env.DB.prepare('DELETE FROM positions WHERE session_id IN (SELECT value FROM json_each(?1))').bind(ids),
     env.DB.prepare('DELETE FROM sessions WHERE id IN (SELECT value FROM json_each(?1))').bind(ids),
   ]);
   for (const label of ['T1', 'T2', 'T3', 'T4'] as const) {
